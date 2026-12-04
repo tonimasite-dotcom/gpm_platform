@@ -58,7 +58,7 @@ class RecordingChatApi extends GpmApiService {
 }
 
 void main() {
-  setUp(() => dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n'));
+  setUp(() => dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n'));
 
   test(
     'conversation uses one API call and preserves server ownership',

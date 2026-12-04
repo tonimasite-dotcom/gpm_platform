@@ -8,7 +8,7 @@ import 'package:gpm_platform/services/gpm_api_service.dart';
 
 void main() {
   test('legacy citizenship data accepts RF and non-RF demo workers', () async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     final api = GpmApiService();
 
     final payload = <String, dynamic>{
@@ -85,8 +85,8 @@ void main() {
       await request.response.close();
     });
 
-    dotenv.testLoad(
-      fileInput:
+    dotenv.loadFromString(
+      envString:
           'GPM_APP_MODE=api\n'
           'GPM_APP_API_URL=http://${server.address.host}:${server.port}\n',
     );
@@ -139,8 +139,8 @@ void main() {
       await request.response.close();
     });
 
-    dotenv.testLoad(
-      fileInput:
+    dotenv.loadFromString(
+      envString:
           'GPM_APP_MODE=api\n'
           'GPM_APP_API_URL=http://${server.address.host}:${server.port}\n',
     );
@@ -192,8 +192,8 @@ void main() {
         await request.response.close();
       });
 
-      dotenv.testLoad(
-        fileInput:
+      dotenv.loadFromString(
+        envString:
             'GPM_APP_MODE=api\n'
             'GPM_APP_API_URL=http://${server.address.host}:${server.port}\n',
       );
@@ -240,8 +240,8 @@ void main() {
       await request.response.close();
     });
 
-    dotenv.testLoad(
-      fileInput:
+    dotenv.loadFromString(
+      envString:
           'GPM_APP_MODE=api\n'
           'GPM_APP_API_URL=http://${server.address.host}:${server.port}\n',
     );

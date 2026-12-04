@@ -17,7 +17,7 @@ void main() {
   testWidgets('payment mode switches the rate field and validates shift rate', (
     tester,
   ) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     app.gpmApi = _RoleApi('logist');
     await tester.pumpWidget(
       const MaterialApp(home: Scaffold(body: ClientCreateOrderScreen())),
@@ -57,7 +57,7 @@ void main() {
   });
 
   testWidgets('client retains the estimated cost section', (tester) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     app.gpmApi = _RoleApi('client');
     await tester.pumpWidget(
       const MaterialApp(home: Scaffold(body: ClientCreateOrderScreen())),
@@ -70,7 +70,7 @@ void main() {
   testWidgets('order form requires an explicit worker citizenship choice', (
     tester,
   ) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     app.gpmApi = GpmApiService();
 
     await tester.pumpWidget(
@@ -87,7 +87,7 @@ void main() {
   testWidgets('order form exposes work description and split weight fields', (
     tester,
   ) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     app.gpmApi = GpmApiService();
 
     await tester.pumpWidget(

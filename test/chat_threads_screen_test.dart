@@ -48,7 +48,7 @@ void main() {
   late ThreadsService service;
 
   setUp(() {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
     app.gpmApi = ThreadsApi();
     service = ThreadsService(app.gpmApi);
     app.chatService = service;

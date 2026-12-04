@@ -71,7 +71,7 @@ void main() {
   late DesignChats chats;
   setUpAll(loadMobileTestFonts);
   setUp(() {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
     api = DesignApi()
       ..order = {
         'id': '001/26',

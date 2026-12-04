@@ -75,7 +75,7 @@ class _ProfileApi extends GpmApiService {
 }
 
 Future<void> _open(WidgetTester tester, _ProfileApi api) async {
-  dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n');
+  dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
   app.gpmApi = api;
   await tester.pumpWidget(
     const MaterialApp(home: Scaffold(body: ClientCreateOrderScreen())),
@@ -115,7 +115,7 @@ void main() {
   for (final type in ['legal', 'individual']) {
     testWidgets('$type client profile supplies estimate, contacts and budget',
         (tester) async {
-      dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n');
+      dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
       final api = _ProfileApi(Future.value({
         'client_type': type,
         'email': ' client@example.test ',
@@ -141,7 +141,7 @@ void main() {
 
   testWidgets('delayed profile blocks submission and does not guess client type',
       (tester) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
     final pending = Completer<Map<String, dynamic>>();
     final api = _ProfileApi(pending.future);
     await _open(tester, api);
@@ -160,7 +160,7 @@ void main() {
 
   testWidgets('profile error blocks submission until successful retry',
       (tester) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
     final pending = Completer<Map<String, dynamic>>();
     final api = _ProfileApi(pending.future);
     await _open(tester, api);
@@ -181,7 +181,7 @@ void main() {
   });
 
   testWidgets('profile response after leaving form is ignored', (tester) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
     final pending = Completer<Map<String, dynamic>>();
     await _open(tester, _ProfileApi(pending.future));
     await tester.pumpWidget(const MaterialApp(home: SizedBox()));
@@ -192,7 +192,7 @@ void main() {
 
   testWidgets('logist does not load own profile as customer or show budget',
       (tester) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
     final api = _ProfileApi(Future.value({
       'client_type': 'legal', 'email': 'staff@example.test',
     }), role: 'logist');

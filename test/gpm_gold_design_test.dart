@@ -123,7 +123,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+        dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
         app.gpmApi = _DesignOrdersApi(empty: config.$4);
         app.chatService = ThreadsService(app.gpmApi);
         final key = GlobalKey();
