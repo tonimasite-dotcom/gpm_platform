@@ -53,7 +53,7 @@ Future<void> _period(WidgetTester tester, DateTime from, DateTime to) async {
 void main() {
   setUpAll(loadMobileTestFonts);
   testWidgets('worker defaults to today and day choices compose with tabs without reload', (tester) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final tomorrow = DateTime(now.year, now.month, now.day + 1);
@@ -90,7 +90,7 @@ void main() {
   });
 
   testWidgets('logist filters publication date with status, reset and cancel', (tester) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
     final today = DateTime(2026, 11, 20);
     final tomorrow = DateTime(2026, 11, 21);
     final api = _OrdersApi([
@@ -124,7 +124,7 @@ void main() {
   });
 
   testWidgets('invalid reversed range is rejected and can be cancelled', (tester) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
     app.gpmApi = _OrdersApi([]);
     await _open(tester, const LogistOrdersScreen());
     await _period(tester, DateTime(2026, 11, 21), DateTime(2026, 11, 20));
@@ -135,7 +135,7 @@ void main() {
   });
 
   testWidgets('date controls fit narrow screen with large text', (tester) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
     app.gpmApi = _OrdersApi([]);
     await _open(tester, const WorkerOrdersScreen(), size: const Size(320, 568), scale: 2);
     expect(find.text('Сегодня'), findsOneWidget);

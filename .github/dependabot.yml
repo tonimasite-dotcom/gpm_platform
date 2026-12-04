@@ -8,6 +8,9 @@ updates:
 
   - package-ecosystem: pip
     directory: /
+    # The disabled legacy Telegram bot keeps a separate frozen manifest.
+    exclude-paths:
+      - "requirements.txt"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

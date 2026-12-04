@@ -47,7 +47,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+      dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
       app.gpmApi = GpmApiService();
       await tester.pumpWidget(
         _host(

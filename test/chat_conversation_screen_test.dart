@@ -92,7 +92,7 @@ void main() {
   late FakeChatService service;
 
   setUp(() {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=production\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
     app.gpmApi = FakeApi();
     service = FakeChatService(app.gpmApi);
     app.chatService = service;

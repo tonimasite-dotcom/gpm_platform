@@ -68,8 +68,8 @@ void main() {
         }
         await request.response.close();
       });
-      dotenv.testLoad(
-        fileInput:
+      dotenv.loadFromString(
+        envString:
             'GPM_APP_MODE=api\nGPM_APP_API_URL=http://${server.address.host}:${server.port}\n',
       );
       final api = GpmApiService();

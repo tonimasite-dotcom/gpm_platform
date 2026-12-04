@@ -134,7 +134,7 @@ Future<void> capture(WidgetTester tester, GlobalKey key, String name) async {
 
 void main() {
   setUpAll(loadMobileTestFonts);
-  setUp(() => dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n'));
+  setUp(() => dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n'));
   testWidgets('disabled feature preserves the existing attendance interface', (
     tester,
   ) async {

@@ -149,7 +149,7 @@ void main() {
   late RatingUiApi api;
 
   setUp(() {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     api = RatingUiApi();
     app.gpmApi = api;
   });

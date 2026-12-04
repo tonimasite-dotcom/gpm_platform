@@ -113,7 +113,7 @@ class RatingOrderUiApi extends RatingUiApi {
 void main() {
   late RatingOrderUiApi api;
   setUp(() {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     api = RatingOrderUiApi();
     app.gpmApi = api;
   });

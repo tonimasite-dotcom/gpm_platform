@@ -8,7 +8,7 @@ import 'package:gpm_platform/services/gpm_api_service.dart';
 
 void main() {
   testWidgets('dashboard keeps statistics and opens orders', (tester) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     app.gpmApi = GpmApiService();
     String? opened;
     await tester.pumpWidget(
@@ -33,7 +33,7 @@ void main() {
   testWidgets('worker dashboard renders the stat row without overflow', (
     tester,
   ) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     app.gpmApi = GpmApiService();
 
     await tester.pumpWidget(
@@ -61,7 +61,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     app.gpmApi = GpmApiService();
 
     await tester.pumpWidget(
@@ -100,7 +100,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     app.gpmApi = GpmApiService();
 
     await tester.pumpWidget(

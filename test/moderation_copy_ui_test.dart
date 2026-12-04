@@ -33,7 +33,7 @@ Map<String, dynamic> order({bool pending = true, int rate = 750}) => {
 
 void main() {
   setUp(() {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     app.gpmApi = VersionApi();
   });
 
