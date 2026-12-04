@@ -10,7 +10,7 @@ void main() {
   testWidgets('worker profile exposes editable data and moderation actions', (
     tester,
   ) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     app.gpmApi = GpmApiService();
 
     await tester.pumpWidget(

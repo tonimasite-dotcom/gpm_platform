@@ -85,7 +85,7 @@ class _SearchApi extends GpmApiService {
 }
 
 void main() {
-  setUp(() => dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n'));
+  setUp(() => dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n'));
 
   testWidgets('logist edits a worker from the directory without an order', (
     tester,

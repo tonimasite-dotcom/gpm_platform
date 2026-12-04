@@ -14,7 +14,7 @@ void main() {
     test(
       'demo rating ${entry.key} matches server rules and is counted once',
       () async {
-        dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+        dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
         final api = GpmApiService();
         final initial =
             (await api.getWorkerProfile(GpmApiService.demoWorkerId))!['rating']
@@ -78,8 +78,8 @@ void main() {
         }
         await request.response.close();
       });
-      dotenv.testLoad(
-        fileInput:
+      dotenv.loadFromString(
+        envString:
             'GPM_APP_MODE=api\nGPM_APP_API_URL=http://${server.address.host}:${server.port}\n',
       );
       final api = GpmApiService();
@@ -160,8 +160,8 @@ void main() {
       }
       await request.response.close();
     });
-    dotenv.testLoad(
-      fileInput:
+    dotenv.loadFromString(
+      envString:
           'GPM_APP_MODE=api\nGPM_APP_API_URL=http://${server.address.host}:${server.port}\n',
     );
     final api = GpmApiService();

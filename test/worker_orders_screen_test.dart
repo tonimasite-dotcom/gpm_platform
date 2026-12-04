@@ -36,7 +36,7 @@ void main() {
     testWidgets('demo citizenship list matches server rules: RF=$isRussian', (
       tester,
     ) async {
-      dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+      dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
       app.gpmApi = _CitizenshipApi(isRussian);
       await tester.pumpWidget(
         MaterialApp(theme: buildGpmTheme(), home: const Scaffold(body: WorkerOrdersScreen())),
@@ -58,7 +58,7 @@ void main() {
   testWidgets('worker order details hide the citizenship requirement', (
     tester,
   ) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     app.gpmApi = GpmApiService();
     for (final requirement in ['yes', 'every', 'no']) {
       await tester.pumpWidget(
@@ -139,7 +139,7 @@ void main() {
   testWidgets('worker who responded sees recruitment as completed', (
     tester,
   ) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     final api = GpmApiService();
     app.gpmApi = api;
     await api.updateOrderStatus('1001', 'PROCESSED');

@@ -131,7 +131,7 @@ void main() {
   testWidgets('logist rates the selected worker with the new labels', (
     tester,
   ) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     final api = _ReviewApi();
     app.gpmApi = api;
     await tester.pumpWidget(
@@ -165,7 +165,7 @@ void main() {
     testWidgets('worker profile hides citizenship for recorded=$recorded', (
       tester,
     ) async {
-      dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+      dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
       final api = _ProfileApi(recorded: recorded);
       app.gpmApi = api;
       await tester.pumpWidget(
@@ -187,7 +187,7 @@ void main() {
   testWidgets('logist opens profile from an application and saves staff data', (
     tester,
   ) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     final api = _ReviewApi();
     app.gpmApi = api;
     await tester.pumpWidget(
@@ -218,7 +218,7 @@ void main() {
   testWidgets(
     'server-visible RF orders do not depend on the local profile cache',
     (tester) async {
-      dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+      dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
       app.gpmApi = _ServerWorkerApi();
       await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: WorkerOrdersScreen())),
@@ -252,7 +252,7 @@ void main() {
   testWidgets('worker sees the same pay before and after opening an order', (
     tester,
   ) async {
-    dotenv.testLoad(fileInput: 'GPM_APP_MODE=demo\n');
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
     app.gpmApi = GpmApiService();
     final order = <String, dynamic>{
       'id': 'payment-order',
