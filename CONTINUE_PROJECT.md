@@ -1,3 +1,11 @@
+04.12.2026. Сохранения GPM продолжаем в действующих местах по
+[правилу проекта](AGENTS.md#сохранение-приложения-gpm). Точка приложения —
+[снапшот 24 ноября](PROJECT_HANDOFF_2026-11-24_SESSION_MINIMAL.md) и
+[промпт](CONTINUE_PROJECT_PROMPT_2026-11-24_SESSION_MINIMAL.md). Выпуск
+ddb5f6f подтвержден хешем рабочей сборки. На 4 декабря последний
+[проверенный бэкап GPM](https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/47263092519)
+прошел расшифровку, сверку хешей и изолированное восстановление PostgreSQL.
+
 26.11.2026: [Продолжение GPM и переноса TS с другого компьютера](CONTINUE_PROJECT_PROMPT_2026-11-26_TS_STRICT_ISOLATION_MINIMAL.md).
 
 > **Строгое правило владельца от 26.11.2026.** [AGENTS.md](AGENTS.md) В· [Продолжение GPM и переноса TS с другого компьютера](CONTINUE_PROJECT_PROMPT_2026-11-26_TS_STRICT_ISOLATION_MINIMAL.md).
