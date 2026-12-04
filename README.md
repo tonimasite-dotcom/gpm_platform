@@ -1,3 +1,8 @@
+04.12.2026. [Полный снимок GPM](PROJECT_HANDOFF_2026-12-04_GPM_FULL_SNAPSHOT.md)
+и [промпт для нового чата](CONTINUE_PROJECT_PROMPT_2026-12-04_GPM_FULL_SNAPSHOT.md).
+Рабочая сборка сверена. Новый зашифрованный бэкап приложения прошел
+проверку восстановления. Следующий шаг — принять новую тестовую заявку.
+
 26.11.2026: [Продолжение GPM и переноса TS с другого компьютера](CONTINUE_PROJECT_PROMPT_2026-11-26_TS_STRICT_ISOLATION_MINIMAL.md).
 
 > **Строгое правило владельца от 26.11.2026.** [AGENTS.md](AGENTS.md) В· [Продолжение GPM и переноса TS с другого компьютера](CONTINUE_PROJECT_PROMPT_2026-11-26_TS_STRICT_ISOLATION_MINIMAL.md).
