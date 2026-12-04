@@ -26,7 +26,7 @@ jobs:
     env:
       FRONTEND_HOST: 186.246.10.163
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
       - name: Validate script and server mapping
