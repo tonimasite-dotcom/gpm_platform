@@ -8,6 +8,7 @@ import '../../utils/order_date_filter.dart';
 import '../../utils/order_citizenship.dart';
 import '../attendance/order_attendance.dart';
 import '../../widgets/adaptive_buttons.dart';
+import '../../widgets/order_address_link.dart';
 import 'worker_referral_promo.dart';
 
 class WorkerOrdersScreen extends StatefulWidget {
@@ -407,7 +408,8 @@ class _LocationLine extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (address.isNotEmpty) Text('📍 $address'),
+        if (address.isNotEmpty)
+          OrderAddressLink(order: order, prefix: '📍 '),
         if (address.isNotEmpty && metro.isNotEmpty) const SizedBox(height: 4),
         if (metro.isNotEmpty) Text('🚇 $metro'),
       ],
@@ -533,7 +535,7 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
                       value: _workModeText(order),
                     ),
                     _OrderFact(label: 'Метро', value: order['metro']),
-                    _OrderFact(label: 'Адрес', value: order['address']),
+                    OrderAddressLink(order: order, prefix: 'Адрес: '),
                     for (final line in workerPaymentLines(order)) Text(line),
                     if (order['work_mode'] == 'shift')
                       _OrderFact(

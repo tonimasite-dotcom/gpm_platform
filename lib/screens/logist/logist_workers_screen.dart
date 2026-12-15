@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../main.dart' show gpmApi;
+import '../../widgets/adaptive_buttons.dart';
 import '../../widgets/worker_rating.dart';
 import 'worker_profile_review_screen.dart';
+import 'worker_verification_screen.dart';
 
 class LogistWorkersScreen extends StatefulWidget {
   const LogistWorkersScreen({super.key});
@@ -85,6 +87,13 @@ class _LogistWorkersScreenState extends State<LogistWorkersScreen> {
     }
   }
 
+  Future<void> _openVerificationQueue() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const WorkerVerificationScreen()),
+    );
+    if (mounted) await _load();
+  }
+
   Future<void> _openWorker(Map<String, dynamic> worker) async {
     final id = worker['id'].toString();
     final changed = await Navigator.push<bool>(
@@ -117,6 +126,17 @@ class _LogistWorkersScreenState extends State<LogistWorkersScreen> {
           style: Theme.of(context).textTheme.headlineSmall,
         ),
       ),
+      if (gpmApi.isApiMode)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: OutlinedButton(
+            onPressed: _openVerificationQueue,
+            child: const GpmButtonContent(
+              icon: Icon(Icons.verified_user_outlined),
+              label: Text('Проверка документов'),
+            ),
+          ),
+        ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: TextField(
@@ -195,7 +215,7 @@ class _LogistWorkersScreenState extends State<LogistWorkersScreen> {
                                 : 'Не РФ',
                             worker['employment_type'] == 'state'
                                 ? 'Штатный'
-                                : 'Подрядчик',
+                                : 'Наемник',
                             if (worker['is_active'] == false)
                               'Аккаунт отключен',
                           ].join(' · '),

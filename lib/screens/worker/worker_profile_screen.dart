@@ -310,7 +310,9 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                     const _ProfileHeader(
                       icon: Icons.engineering_outlined,
                       title: 'Кабинет исполнителя',
-                      subtitle: 'Личные данные, оснащение и подтверждения',
+                      subtitle:
+                          'Заполните основные данные и выберите города работы. '
+                          'Здесь же можно отправить паспорт и ИНН на проверку.',
                     ),
                     const SizedBox(height: 16),
                     _Section(
@@ -535,7 +537,8 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                           _VerificationCard(
                             title: 'Паспортные данные',
                             description:
-                                'Заполните данные паспорта и приложите фотографию основного разворота.',
+                                'Приложите фото основного разворота. '
+                                'Результат проверки появится здесь.',
                             status: identityStatus,
                             rejectionReason: _text(
                               _profile['identity_rejection_reason'],
@@ -551,7 +554,8 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                           _VerificationCard(
                             title: 'Самозанятость / НПД',
                             description:
-                                'Укажите ИНН, чтобы логист проверил статус самозанятого.',
+                                'Отправьте ИНН на проверку. '
+                                'Здесь появится статус самозанятости.',
                             status: npdStatus,
                             rejectionReason: _text(
                               _profile['npd_rejection_reason'],
@@ -1055,7 +1059,10 @@ class _PassportDialogState extends State<_PassportDialog> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
-                  'Используйте только закрытый тестовый контур. Фотография будет храниться в защищенном серверном каталоге.',
+                  'Снимите основной разворот целиком, без бликов и обрезанных краев. '
+                  'Проверьте, что читаются фотография и текст. '
+                  'Для проверки используйте только закрытый тестовый контур. '
+                  'Фотография будет храниться в защищенном серверном каталоге.',
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -1255,7 +1262,8 @@ class _NpdDialogState extends State<_NpdDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'После отправки заявка появится у логиста на модерации.',
+                'Введите 12 цифр ИНН. Логист проверит самозанятость, '
+                'и результат появится в профиле.',
               ),
               const SizedBox(height: 12),
               TextFormField(

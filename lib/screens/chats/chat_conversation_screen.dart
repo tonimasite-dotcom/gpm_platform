@@ -795,6 +795,12 @@ class _MessageBubble extends StatelessWidget {
 
     final background = isOwn ? GpmColors.yellowSoft : GpmColors.surface;
     const foreground = GpmColors.black;
+    final roleLabel = switch (message.senderRole) {
+      ChatRole.client => 'Клиент',
+      ChatRole.worker => 'Исполнитель',
+      ChatRole.logist => 'Логист',
+      ChatRole.system => 'Система',
+    };
 
     return Align(
       alignment: isOwn ? Alignment.centerRight : Alignment.centerLeft,
@@ -819,13 +825,26 @@ class _MessageBubble extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              message.senderName,
-              style: TextStyle(
-                color: foreground.withValues(alpha: 0.85),
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-              ),
+            Wrap(
+              spacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  message.senderName,
+                  style: TextStyle(
+                    color: foreground.withValues(alpha: 0.85),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  roleLabel,
+                  style: const TextStyle(
+                    color: GpmColors.graphite,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 4),
             SelectableText(

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../widgets/worker_rating.dart';
+import '../../widgets/rating_action_dialog.dart';
 import '../../widgets/adaptive_buttons.dart';
+import '../../widgets/order_address_link.dart';
 
 import '../../main.dart' show gpmApi;
 import '../../utils/order_display.dart';
+import '../../utils/order_reviews.dart';
 import '../../utils/client_order_sort.dart';
 import '../orders/client_order_sort_sheet.dart';
 import '../attendance/order_attendance.dart';
@@ -130,11 +133,7 @@ class _ClientOrdersScreenState extends State<ClientOrdersScreen> {
                           const SizedBox(height: 2),
                           Text(formatOrderSchedule(order['scheduled_at'])),
                           const SizedBox(height: 2),
-                          Text(
-                            order['address'] ?? '',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          OrderAddressLink(order: order, maxLines: 1),
                           const SizedBox(height: 4),
                           Text(
                             workerRateText(order),
@@ -222,6 +221,37 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _rateWorker(String workerId, String workerName) async {
+    if (_pendingAction != null) return;
+    setState(() => _pendingAction = workerId);
+    try {
+      final saved = await showRatingActionDialog(
+        context: context,
+        title: 'Оценить исполнителя',
+        submitLabel: 'Сохранить оценку',
+        description: workerName,
+        results: workerResultLabels,
+        requireReason: false,
+        save: (result, reason, _) async {
+          final response = await gpmApi.completeOrderWithResult(
+            orderId: widget.orderId,
+            workerId: workerId,
+            result: result!,
+            reason: reason,
+          );
+          if (response['success'] != true) {
+            throw StateError(
+              response['error']?.toString() ?? 'Не удалось сохранить оценку',
+            );
+          }
+        },
+      );
+      if (mounted && saved == true) setState(_reload);
+    } finally {
+      if (mounted) setState(() => _pendingAction = null);
+    }
   }
 
   Future<void> _acceptWork() async {
@@ -321,7 +351,19 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
               });
             }
           }
+          final shownWorkerIds = assignedApplications
+              .map((application) => application['worker_id'].toString())
+              .toSet();
+          for (final workerId in assignedIds.difference(shownWorkerIds)) {
+            assignedApplications.add({'worker_id': workerId});
+          }
+
           final status = order['status']?.toString() ?? '';
+          final unrated = unratedOrderWorkers(order);
+          final canRateWorkers = order['can_rate_workers'] == true ||
+              (!gpmApi.isApiMode &&
+                  (order['logist_account_id']?.toString().isEmpty ?? true) &&
+                  (order['logist_phone']?.toString().isEmpty ?? true));
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
@@ -336,7 +378,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text(order['address'] ?? ''),
+                OrderAddressLink(order: order),
                 const SizedBox(height: 4),
                 Text(
                   '${order['workers_count']} грузчиков, ${order['hours']} ч',
@@ -408,6 +450,20 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                                     )
                                   : {},
                             ),
+                            if (status == 'DONE_PENDING' && canRateWorkers)
+                              if (unrated.contains(application['worker_id'].toString()))
+                                OutlinedButton(
+                                  onPressed: _pendingAction == null
+                                      ? () => _rateWorker(
+                                          application['worker_id'].toString(),
+                                          application['worker_name']?.toString() ??
+                                              'Исполнитель',
+                                        )
+                                      : null,
+                                  child: const Text('Оценить'),
+                                )
+                              else
+                                const Text('Оценка сохранена'),
                           ],
                         ),
                       ),
@@ -471,10 +527,20 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                 ],
                 if (status == 'DONE_PENDING') ...[
                   const SizedBox(height: 24),
+                  if (unrated.isNotEmpty) ...[
+                    Text(
+                      canRateWorkers
+                          ? 'Оцените всех исполнителей перед приемкой.'
+                          : 'Приемка станет доступна, когда логист оценит исполнителей.',
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      onPressed: _pendingAction == null ? _acceptWork : null,
+                      onPressed: _pendingAction == null && unrated.isEmpty
+                          ? _acceptWork
+                          : null,
                       child: const Text('Принять выполненную работу'),
                     ),
                   ),

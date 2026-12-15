@@ -25,6 +25,7 @@ from tests import test_tester_feedback as feedback
 class CompanyLogistIdTests(unittest.TestCase):
     setUp = feedback.TesterFeedbackTests.setUp
     actor = feedback.TesterFeedbackTests.actor
+    active_order = feedback.TesterFeedbackTests.active_order
 
     def grant(self, actor):
         with api.db_connection() as connection:
@@ -188,6 +189,98 @@ class CompanyLogistIdTests(unittest.TestCase):
         payload = sample_payload()
         payload.update(source_system="workstaff", source_instance=api.CRM_SYNC_INSTANCE, logist_crm_id=code)
         return payload
+
+    def test_company_logist_cannot_create_orders_in_gpm_but_external_logist_and_client_can(self):
+        self.grant(self.logist)
+        external = self.actor("logist", "external-order-author")
+
+        def create_as(actor):
+            request = SimpleNamespace(json=AsyncMock(return_value=sample_payload(source="manual")))
+            with patch.object(api, "authenticated_user", AsyncMock(return_value=actor)):
+                return asyncio.run(api.publish_my_order(request))["order"]
+
+        with self.assertRaises(HTTPException) as caught:
+            create_as(self.logist)
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(api.list_orders(), [])
+        for actor in (external, self.client):
+            with self.subTest(role=actor["role"]):
+                self.assertEqual(create_as(actor)["created_by"], actor["sub"])
+
+    def test_worker_directory_and_documents_require_an_active_company_membership(self):
+        worker_id = self.worker["sub"]
+        former = self.actor("logist", "former-company-logist")
+        self.grant(self.logist)
+        self.grant(former)
+        with api.db_connection() as connection:
+            ids.revoke(connection, former["sub"])
+        external = self.actor("logist", "outside-company-logist")
+
+        def request(data):
+            return SimpleNamespace(headers={}, body=AsyncMock(return_value=json.dumps(data).encode()))
+
+        operations = {
+            "directory": lambda: api.get_workers_for_staff(api.Response(), q="", offset=0, limit=20),
+            "profile": lambda: api.get_worker_profile_for_staff(worker_id, api.Response()),
+            "profile update": lambda: api.patch_worker_profile_for_staff(
+                worker_id, request({"employment_type": "state"}),
+            ),
+            "verification queue": lambda: api.get_worker_verification_queue(api.Response()),
+            "verification review": lambda: api.patch_worker_verification(
+                "test-submission", request({"status": "verified"}), api.Response(),
+            ),
+            "passport photo": lambda: api.get_worker_verification_attachment("test-submission"),
+        }
+        for actor in (external, former, self.client):
+            with patch.object(api, "authenticated_user", AsyncMock(return_value=actor)):
+                for name, operation in operations.items():
+                    with self.subTest(role=actor["username"], action=name):
+                        with self.assertRaises(HTTPException) as caught:
+                            asyncio.run(operation())
+                        self.assertEqual(caught.exception.status_code, 403)
+
+        with patch.object(api, "authenticated_user", AsyncMock(return_value=self.logist)):
+            directory = asyncio.run(operations["directory"]())
+            self.assertIn(worker_id, {item["id"] for item in directory["workers"]})
+            profile = asyncio.run(operations["profile"]())
+            self.assertEqual(profile["profile"]["id"], worker_id)
+            self.assertEqual(asyncio.run(operations["verification queue"]()), {"submissions": []})
+
+    def test_order_worker_contact_and_verification_fields_stay_within_the_company(self):
+        worker_id = self.worker["sub"]
+        api.update_account_profile(self.worker, {"display_name": "Test worker", "phone": "+70000000000"})
+        self.grant(self.logist)
+        external = self.actor("logist", "external-order-logist")
+        public_fields = {"id", "display_name", "full_name", "rating", "rating_summary"}
+
+        for actor in (external, self.client, self.logist):
+            with self.subTest(actor=actor["username"]):
+                order = self.active_order(owner=actor)
+                order["applications"] = [{
+                    "id": "test-application", "worker_id": worker_id,
+                    "worker_name": "Test worker", "status": "APPROVED",
+                    "passport_number": "synthetic-private-value",
+                    "worker": {"npd_status": "verified"},
+                }]
+                api.save_order(order)
+                with patch.object(api, "authenticated_user", AsyncMock(return_value=actor)):
+                    orders = asyncio.run(api.get_my_orders(api.Response()))["orders"]
+                visible = next(item for item in orders if item["id"] == order["id"])
+                application = visible["applications"][0]
+                self.assertNotIn("passport_number", application)
+                self.assertEqual(set(visible["assigned_workers"][0]), public_fields)
+                self.assertEqual(application["worker"]["display_name"], "Test worker")
+                if actor is self.logist:
+                    for field in ("phone_number", "identity_status", "npd_status"):
+                        self.assertIn(field, application["worker"])
+                else:
+                    self.assertEqual(set(application["worker"]), public_fields)
+
+        unrelated = self.actor("logist", "unrelated-order-logist")
+        with self.assertRaises(HTTPException) as caught:
+            api.worker_ratings.history(worker_id, unrelated)
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(api.worker_ratings.history(worker_id, external)["scope"], "own_orders")
 
     def test_id_publication_binds_account_without_changing_phone_or_order_number(self):
         self.grant(self.logist)

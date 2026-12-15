@@ -5,6 +5,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpm_platform/main.dart' as app;
 import 'package:gpm_platform/screens/logist/logist_home_screen.dart';
+import 'package:gpm_platform/screens/logist/logist_orders_screen.dart';
 import 'package:gpm_platform/screens/logist/logist_workers_screen.dart';
 import 'package:gpm_platform/services/gpm_api_service.dart';
 
@@ -70,6 +71,29 @@ class _DirectoryApi extends GpmApiService {
   }
 }
 
+class _CompanyAccessApi extends _DirectoryApi {
+  _CompanyAccessApi(this.companyLogist);
+
+  final bool companyLogist;
+
+  @override
+  bool get isApiMode => true;
+
+  @override
+  Future<Map<String, dynamic>> getMyProfile() async => {
+    'is_gpm_company_logist': companyLogist,
+  };
+
+  @override
+  Future<List<Map<String, dynamic>>> getWorkerVerificationQueue() async => [
+    {
+      'submission_id': 'synthetic-request',
+      'verification_type': 'identity',
+      'worker_name': 'Тестовый исполнитель',
+    },
+  ];
+}
+
 class _SearchApi extends GpmApiService {
   final responses = <String, Completer<Map<String, dynamic>>>{};
 
@@ -87,6 +111,50 @@ class _SearchApi extends GpmApiService {
 void main() {
   setUp(() => dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n'));
 
+  testWidgets('only outside logists see the order creation action', (tester) async {
+    for (final companyLogist in [true, false]) {
+      app.gpmApi = _CompanyAccessApi(companyLogist);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LogistOrdersScreen(key: ValueKey(companyLogist)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(FilledButton, 'Создать'),
+        companyLogist ? findsNothing : findsOneWidget,
+      );
+    }
+  });
+
+  testWidgets('outside logists cannot open the directory or the document queue', (tester) async {
+    final api = _CompanyAccessApi(false);
+    app.gpmApi = api;
+    await tester.pumpWidget(const MaterialApp(home: LogistHomeScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Исполнители'), findsNothing);
+    expect(api.requests, isEmpty);
+
+    await tester.tap(find.text('Профиль'));
+    await tester.pumpAndSettle();
+    expect(find.text('Проверка документов'), findsNothing);
+    expect(api.requests, isEmpty);
+  });
+
+  testWidgets('workers directory opens the document review queue', (tester) async {
+    app.gpmApi = _CompanyAccessApi(true);
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: LogistWorkersScreen())),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Проверка документов'));
+    await tester.pumpAndSettle();
+    expect(find.text('Тестовый исполнитель'), findsOneWidget);
+    expect(find.text('Паспортные данные'), findsOneWidget);
+  });
+
   testWidgets('logist edits a worker from the directory without an order', (
     tester,
   ) async {
@@ -95,7 +163,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final api = _DirectoryApi();
+    final api = _CompanyAccessApi(true);
     app.gpmApi = api;
     await tester.pumpWidget(const MaterialApp(home: LogistHomeScreen()));
     await tester.pumpAndSettle();
@@ -124,7 +192,7 @@ void main() {
     );
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Штатный исполнитель').last);
+    await tester.tap(find.text('Штатный').last);
     await tester.pumpAndSettle();
     if (find.text('Сохранить').evaluate().isEmpty) {
       await tester.scrollUntilVisible(

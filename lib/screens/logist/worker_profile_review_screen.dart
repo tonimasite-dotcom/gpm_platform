@@ -163,11 +163,11 @@ class _WorkerProfileReviewScreenState extends State<WorkerProfileReviewScreen> {
                   items: const [
                     DropdownMenuItem(
                       value: 'contract',
-                      child: Text('Подрядчик'),
+                      child: Text('Наемник'),
                     ),
                     DropdownMenuItem(
                       value: 'state',
-                      child: Text('Штатный исполнитель'),
+                      child: Text('Штатный'),
                     ),
                   ],
                   onChanged: _saving

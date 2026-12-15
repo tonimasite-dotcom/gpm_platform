@@ -92,6 +92,14 @@ class CrewAttendanceTests(unittest.TestCase):
             function(*args,**kwargs)
         self.assertEqual(caught.exception.status_code,status)
 
+    def test_assigned_worker_only_sees_leader_name_and_own_attendance(self):
+        order_id = self.order["id"]
+        state = flow.state(order_id, self.member)
+        self.assertEqual(state["leader_name"], "leader")
+        self.assertEqual([worker["worker_account_id"] for worker in state["roster"]], ["member"])
+        self.assertIsNone(flow.state(order_id, self.client)["leader_name"])
+        self.error(403, flow.state, order_id, {"sub": "late", "role": "worker"})
+
     def test_batch_records_individual_scan_time(self):
         _,proof,token=self.batch()
         self.assertEqual(len(api.preview_attendance_for_client(self.client,token=token)["participants"]),2)

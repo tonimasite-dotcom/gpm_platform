@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import 'demo_storage.dart';
 import '../utils/order_citizenship.dart';
+import '../utils/order_reviews.dart';
 
 class GpmApiService {
   static const sourceManual = 'manual';
@@ -300,8 +301,9 @@ class GpmApiService {
     removeDemoValue(_authUsernameStorageKey);
     removeDemoValue(_authRoleStorageKey);
     if (isApiMode) {
-      // Production does not have server-backed profiles/chats yet. Remove their
-      // local copies so the next account on this device cannot see them.
+      _demoOrders.clear();
+      _demoApplications.clear();
+      // Keep locally cached data scoped to the signed-in account.
       for (final key in const [
         'gpm_chat_state_v1',
         'gpm.client.profile.v1',
@@ -327,6 +329,7 @@ class GpmApiService {
     if (_appApiUrl.trim().isEmpty || _appAccessToken.trim().isEmpty) {
       throw StateError('Требуется вход');
     }
+    final sessionAtRequest = _sessionRevision;
     final uri = Uri.parse(_appApiUrl).resolve(path);
     late http.Response response;
     try {
@@ -355,7 +358,10 @@ class GpmApiService {
     } on TimeoutException {
       throw StateError('Сервер не ответил вовремя');
     }
-    if (response.statusCode == 401 || response.statusCode == 403) {
+    if (sessionAtRequest != _sessionRevision) {
+      throw StateError('Сессия изменилась');
+    }
+    if (response.statusCode == 401) {
       _clearLocalSession();
       onSessionExpired?.call();
       throw StateError('Сессия истекла. Войдите снова');
@@ -382,6 +388,9 @@ class GpmApiService {
     }
     throw StateError('Сервер вернул некорректный ответ');
   }
+
+  Future<bool> isCompanyLogist() async =>
+      isApiMode && (await getMyProfile())['is_gpm_company_logist'] == true;
 
   Future<Map<String, dynamic>> getMyProfile() async {
     final response = await _authenticatedJsonRequest('/app-api/me/profile');
@@ -470,6 +479,7 @@ class GpmApiService {
     if (_appApiUrl.trim().isEmpty || _appAccessToken.trim().isEmpty) {
       throw StateError('Требуется вход');
     }
+    final sessionAtRequest = _sessionRevision;
     final response = await http
         .get(
           Uri.parse(_appApiUrl).resolve(
@@ -482,10 +492,16 @@ class GpmApiService {
           },
         )
         .timeout(_requestTimeout);
-    if (response.statusCode == 401 || response.statusCode == 403) {
+    if (sessionAtRequest != _sessionRevision) {
+      throw StateError('Сессия изменилась');
+    }
+    if (response.statusCode == 401) {
       _clearLocalSession();
       onSessionExpired?.call();
       throw StateError('Сессия истекла. Войдите снова');
+    }
+    if (response.statusCode == 403) {
+      throw StateError('Документы доступны только логистам Джи Пи Эм');
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw StateError('Не удалось загрузить вложение');
@@ -1049,16 +1065,26 @@ class GpmApiService {
       headers['X-GPM-App-Token'] = _appApiToken.trim();
     }
 
+    final sessionAtRequest = _sessionRevision;
     try {
       final response = await http
           .post(uri, headers: headers, body: jsonEncode(payload))
           .timeout(_requestTimeout);
-      if (response.statusCode == 401 || response.statusCode == 403) {
+      if (sessionAtRequest != _sessionRevision) {
+        return {'success': false, 'error': 'Сессия изменилась'};
+      }
+      if (response.statusCode == 401) {
         if (isApiMode) {
           _clearLocalSession();
           onSessionExpired?.call();
         }
         return {'success': false, 'error': 'Сессия истекла. Войдите снова.'};
+      }
+      if (response.statusCode == 403 && isApiMode) {
+        return {
+          'success': false,
+          'error': 'Создание заявки недоступно для этого аккаунта',
+        };
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return {
@@ -1114,6 +1140,7 @@ class GpmApiService {
     if (_appApiUrl.trim().isEmpty) return;
     if (requiresAuth && _appAccessToken.trim().isEmpty) return;
 
+    final sessionAtRequest = _sessionRevision;
     final uri = Uri.parse(
       _appApiUrl,
     ).resolve(isApiMode ? '/app-api/me/orders' : '/app-api/orders');
@@ -1128,6 +1155,9 @@ class GpmApiService {
       final response = await http
           .get(uri, headers: headers)
           .timeout(_requestTimeout);
+      if (sessionAtRequest != _sessionRevision) {
+        throw StateError('Сессия изменилась');
+      }
       if (response.statusCode == 401 || response.statusCode == 403) {
         if (isApiMode) {
           _clearLocalSession();
@@ -1191,10 +1221,14 @@ class GpmApiService {
       headers['X-GPM-App-Token'] = _appApiToken.trim();
     }
 
+    final sessionAtRequest = _sessionRevision;
     try {
       final response = await http
           .patch(uri, headers: headers, body: jsonEncode(patch))
           .timeout(_requestTimeout);
+      if (sessionAtRequest != _sessionRevision) {
+        return {'success': false, 'error': 'Сессия изменилась'};
+      }
       if (response.statusCode == 401 || response.statusCode == 403) {
         if (isApiMode) {
           _clearLocalSession();
@@ -1447,7 +1481,9 @@ class GpmApiService {
           );
           if (copy['worker'] is Map) {
             final worker = Map<String, dynamic>.from(copy['worker']);
-            worker['priority_group'] = calculatePriorityGroup(worker);
+            if (worker.containsKey('identity_status')) {
+              worker['priority_group'] = calculatePriorityGroup(worker);
+            }
             copy['worker'] = worker;
           }
           return copy;
@@ -2219,6 +2255,12 @@ class GpmApiService {
       }
     }
 
+    if (!isApiMode &&
+        newStatus == 'CONVERTED' &&
+        order['status'] != 'CONVERTED' &&
+        unratedOrderWorkers(order).isNotEmpty) {
+      return false;
+    }
     _demoOrders[index]['status'] = newStatus;
     _saveDemoState();
     return true;

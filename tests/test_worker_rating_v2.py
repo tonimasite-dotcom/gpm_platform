@@ -42,12 +42,15 @@ class RatingV2Tests(unittest.TestCase):
             operation()
         self.assertEqual(caught.exception.status_code, code)
 
-    def test_rating_never_completes_work_or_changes_finance_and_can_follow_client_acceptance(self):
+    def test_rating_precedes_acceptance_without_changing_finance(self):
         order = self.active_order(owner=self.client)
         order["logist_account_id"] = self.logist["sub"]
         api.save_order(order)
         api.patch_order_atomically(order["id"], {"status": "DONE_PENDING"}, actor=self.logist, integration=False)
         before = api.account_finance(self.worker)
+        self.assert_status(409, lambda: api.patch_order_atomically(
+            order["id"], {"status": "CONVERTED"}, actor=self.client, integration=False))
+        self.assertEqual(api.account_finance(self.worker), before)
         self.submit(order)
         self.assertEqual(api.get_order(order["id"])["status"], "DONE_PENDING")
         self.assertEqual(api.account_finance(self.worker), before)
@@ -58,14 +61,45 @@ class RatingV2Tests(unittest.TestCase):
         self.correction(order, "success")
         self.assertEqual(api.account_finance(self.worker), accepted)
         second = self.active_order(owner=self.client)
-        second["logist_account_id"] = self.logist["sub"]
+        second.update(logist_account_id=self.logist["sub"], status="CONVERTED")
         api.save_order(second)
-        api.patch_order_atomically(second["id"], {"status": "DONE_PENDING"}, actor=self.logist, integration=False)
         api.patch_order_atomically(second["id"], {"status": "CONVERTED"}, actor=self.client, integration=False)
         before = api.account_finance(self.worker)
         self.submit(second)
         self.assertEqual(api.get_order(second["id"])["status"], "CONVERTED")
         self.assertEqual(api.account_finance(self.worker), before)
+
+    def test_client_rates_only_assigned_workers_on_own_order_without_logist(self):
+        order = self.active_order(owner=self.client, workers=[self.worker, self.other])
+        order["status"] = "DONE_PENDING"
+        api.save_order(order)
+        order_id = order["id"]
+
+        def accept():
+            return api.patch_order_atomically(
+                order_id, {"status": "CONVERTED"}, actor=self.client, integration=False)
+
+        another_client = self.actor("client", "another-client-" + uuid4().hex)
+        self.assert_status(403, lambda: api.review_order_worker_atomically(
+            order_id, self.worker["sub"], "success", another_client))
+        self.assert_status(403, lambda: api.review_order_worker_atomically(
+            order_id, "unassigned-worker", "success", self.client))
+        saved = api.review_order_worker_atomically(
+            order_id, self.worker["sub"], "success", self.client)
+        visible = api.order_for_user(saved["order"], self.client)
+        self.assertTrue(visible["can_rate_workers"])
+        self.assertEqual(visible["unrated_worker_ids"], [self.other["sub"]])
+        self.assertNotIn("worker_reviews", visible)
+        self.assert_status(409, accept)
+
+        api.save_order({**api.get_order(order_id), "logist_account_id": self.logist["sub"]})
+        self.assert_status(403, lambda: api.review_order_worker_atomically(
+            order_id, self.other["sub"], "success", self.client))
+        self.submit(order, worker=self.other)
+        self.correction(order, "void")
+        self.assert_status(409, accept)
+        self.correction(order, "success", revision=2, request_id="restore-one")
+        self.assertEqual(accept()["status"], "CONVERTED")
 
     def test_correction_and_void_apply_only_difference_keep_history_and_replay_once(self):
         order = self.ready_for_review()
@@ -175,7 +209,7 @@ class RatingV2Tests(unittest.TestCase):
         order["applications"] = [{"id": "client-visible-application", "worker_id": self.worker["sub"], "status": "PENDING"}]
         api.save_order(order)
         with patch.object(api, "authenticated_user", AsyncMock(return_value=self.client)):
-            response = asyncio.run(api.get_my_orders(None))
+            response = asyncio.run(api.get_my_orders(Response(), None))
         own_order = next(item for item in response["orders"] if item["id"] == order["id"])
         self.assertNotIn("worker_reviews", own_order)
         worker = own_order["applications"][0]["worker"]
@@ -190,7 +224,7 @@ class RatingV2Tests(unittest.TestCase):
         order = self.active_order(owner=self.client)
         self.assertFalse(order.get("applications"))
         with patch.object(api, "authenticated_user", AsyncMock(return_value=self.client)):
-            response = asyncio.run(api.get_my_orders(None))
+            response = asyncio.run(api.get_my_orders(Response(), None))
         own = next(item for item in response["orders"] if item["id"] == order["id"])
         public = own["assigned_workers"][0]
         self.assertEqual(set(public), {"id", "display_name", "full_name", "rating", "rating_summary"})
@@ -290,7 +324,8 @@ class RatingV2Tests(unittest.TestCase):
             with patch.dict(os.environ, {"GPM_APP_DATABASE_URL": dsn, "GPM_APP_JWT_SECRET": "x" * 32}, clear=True):
                 api.init_db()
                 for method in [
-                    self.test_rating_never_completes_work_or_changes_finance_and_can_follow_client_acceptance,
+                    self.test_rating_precedes_acceptance_without_changing_finance,
+                    self.test_client_rates_only_assigned_workers_on_own_order_without_logist,
                     self.test_correction_and_void_apply_only_difference_keep_history_and_replay_once,
                     self.test_worker_appeal_does_not_change_points_or_money_and_can_be_answered,
                     self.test_history_is_scoped_private_paginated_and_does_not_recalculate_legacy_balance,

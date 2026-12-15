@@ -1591,6 +1591,9 @@ class ActiveApiTests(unittest.TestCase):
                         "verification-logist", "strong-logist-password"
                     )["access_token"]
                 )
+                with api.db_connection() as connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    api.crm_logist_ids.grant(connection, logist["sub"], assigned_by="test")
                 api.update_account_profile(
                     worker,
                     {
@@ -1832,6 +1835,9 @@ class ActiveApiTests(unittest.TestCase):
                 api.confirm_attendance_by_client(client, token=challenge["confirmation_url"].rsplit("/", 1)[1])
                 challenge = api.create_attendance_challenge(order["id"], worker, public_api_url="https://api.example.test")
                 api.confirm_attendance_by_client(client, token=challenge["confirmation_url"].rsplit("/", 1)[1])
+                api.review_order_worker_atomically(
+                    order["id"], worker["sub"], "success", client,
+                )
                 api.patch_order_atomically(
                     order["id"],
                     {"status": "CONVERTED"},

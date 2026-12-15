@@ -16,10 +16,12 @@ class WorkerSbpPayoutTests(unittest.TestCase):
         api.init_db()
         self.worker = self.actor("worker", "synthetic-sbp-worker")
         self.other = self.actor("worker", "synthetic-other-worker")
-        self.logist = self.actor("logist", "synthetic-sbp-logist")
+        self.logist = self.actor("logist", "synthetic-sbp-logist", company_logist=True)
         self.bank = next(iter(BANK_NAMES))
-    def actor(self, role, name):
-        invite = api.create_account_invitation(name, role, created_by="test")
+    def actor(self, role, name, *, company_logist=False):
+        invite = api.create_account_invitation(
+            name, role, created_by="test", gpm_company_logist=company_logist,
+        )
         account = api.redeem_account_invitation(invite["token"], "Synthetic password 123!")
         return {"sub": account["account_id"], "username": name, "role": role}
     def valid(self):
