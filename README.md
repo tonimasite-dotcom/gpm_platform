@@ -1,3 +1,6 @@
+15.12.2026. [Рабочий выпуск GPM](PROJECT_HANDOFF_2026-12-15_GPM_ORDER_ACCESS_RELEASED.md) установлен на бэкенд и фронтенд.
+Обновлены заявки, оценки, профили и доступ к документам. Рабочий код `05c830e`.
+
 26.11.2026: [Продолжение GPM и переноса TS с другого компьютера](CONTINUE_PROJECT_PROMPT_2026-11-26_TS_STRICT_ISOLATION_MINIMAL.md).
 
 > **Строгое правило владельца от 26.11.2026.** [AGENTS.md](AGENTS.md) В· [Продолжение GPM и переноса TS с другого компьютера](CONTINUE_PROJECT_PROMPT_2026-11-26_TS_STRICT_ISOLATION_MINIMAL.md).
