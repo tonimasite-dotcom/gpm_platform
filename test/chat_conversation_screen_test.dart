@@ -153,7 +153,7 @@ void main() {
     await open(tester);
 
     expect(find.text('Тестовый старший'), findsNothing);
-    await tester.tap(find.widgetWithText(TextButton, 'Участники'));
+    await tester.tap(find.text('Участники').hitTestable());
     await tester.pumpAndSettle();
     expect(find.text('Тестовый старший'), findsOneWidget);
     expect(find.text('Старший бригады'), findsOneWidget);
