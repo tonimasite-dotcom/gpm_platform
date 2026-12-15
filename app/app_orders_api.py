@@ -4036,11 +4036,6 @@ def persist_published_order(
         if actor is not None:
             role = str(actor.get("role") or "")
             account_id = str(actor.get("sub") or "")
-            if role == "logist" and crm_logist_ids.for_account(connection, account_id) is not None:
-                raise HTTPException(
-                    status_code=403,
-                    detail="Логисты Джи Пи Эм создают заявки в CRM",
-                )
             if role in ORDER_NUMBER_ACTOR_ROLES and account_id:
                 order_number = allocate_actor_daily_order_number(connection, account_id, role)
             else:
@@ -6818,6 +6813,13 @@ async def publish_my_order(
 ) -> dict[str, Any]:
     user = await authenticated_user(authorization)
     require_role(user, "client", "logist")
+    if user.get("role") == "logist":
+        profile = await asyncio.to_thread(get_account_profile, user)
+        if profile["is_gpm_company_logist"]:
+            raise HTTPException(
+                status_code=403,
+                detail="Логисты Джи Пи Эм создают заявки в CRM",
+            )
     return await publish_order_payload(request, actor=user)
 
 
