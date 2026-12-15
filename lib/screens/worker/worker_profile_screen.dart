@@ -8,6 +8,7 @@ import '../../main.dart' show gpmApi;
 import '../../services/gpm_api_service.dart';
 import '../../theme/gpm_theme.dart';
 import '../../utils/date_time_input_formatters.dart';
+import '../../widgets/quick_start_guide.dart';
 import '../../widgets/worker_rating.dart';
 import '../ratings/worker_rating_screen.dart';
 import 'worker_sbp_payout.dart';
@@ -313,6 +314,19 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                       subtitle:
                           'Заполните основные данные и выберите города работы. '
                           'Здесь же можно отправить паспорт и ИНН на проверку.',
+                    ),
+                    const SizedBox(height: 16),
+                    const QuickStartGuide(
+                      steps: [
+                        'Заполните основные данные, выберите города работы '
+                            'и нажмите «Сохранить профиль».',
+                        'Приложите фото основного разворота паспорта и отправьте '
+                            'его на проверку. Для проверки самозанятости (НПД) '
+                            'отправьте ИНН. Оба статуса появятся в профиле.',
+                        'В разделе «Заявки» откройте подходящую заявку и нажмите '
+                            '«Откликнуться на заказ». После назначения откройте '
+                            'чат заявки, чтобы связаться с ее участниками.',
+                      ],
                     ),
                     const SizedBox(height: 16),
                     _Section(

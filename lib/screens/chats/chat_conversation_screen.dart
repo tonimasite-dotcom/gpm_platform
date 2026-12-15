@@ -285,7 +285,19 @@ class _ChatConversationScreenState extends State<ChatConversationScreen>
   @override
   Widget build(BuildContext context) {
     final data = _data;
+    final participants = _sameSession && !_loadFailed
+        ? data?.thread.participants ?? const <ChatParticipant>[]
+        : const <ChatParticipant>[];
+    final wide = MediaQuery.sizeOf(context).width >= 930;
+    final hasParticipants = participants.isNotEmpty;
     return Scaffold(
+      endDrawer: !wide && hasParticipants
+          ? Drawer(
+              child: SafeArea(
+                child: _ChatParticipantsPanel(participants: participants),
+              ),
+            )
+          : null,
       appBar: AppBar(
         title: Text(
           data?.thread.title ?? 'Чат',
@@ -326,14 +338,37 @@ class _ChatConversationScreenState extends State<ChatConversationScreen>
                 : const Center(child: CircularProgressIndicator())
           : Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 900),
-                child: _buildConversation(data),
+                constraints: BoxConstraints(
+                  maxWidth: wide && hasParticipants ? 1140 : 900,
+                ),
+                child: Row(
+                  children: [
+                    if (wide && hasParticipants) ...[
+                      SizedBox(
+                        width: 240,
+                        child: _ChatParticipantsPanel(
+                          participants: participants,
+                        ),
+                      ),
+                      const VerticalDivider(width: 1),
+                    ],
+                    Expanded(
+                      child: _buildConversation(
+                        data,
+                        showParticipantsButton: !wide && hasParticipants,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
     );
   }
 
-  Widget _buildConversation(_ConversationData data) {
+  Widget _buildConversation(
+    _ConversationData data, {
+    required bool showParticipantsButton,
+  }) {
     final messages =
         [
               ...data.messages,
@@ -358,6 +393,15 @@ class _ChatConversationScreenState extends State<ChatConversationScreen>
             order: data.order!,
             thread: data.thread,
             showDetails: widget.role != ChatRole.worker,
+          ),
+        if (showParticipantsButton &&
+            MediaQuery.viewInsetsOf(context).bottom == 0)
+          Builder(
+            builder: (context) => TextButton.icon(
+              onPressed: Scaffold.of(context).openEndDrawer,
+              icon: const Icon(Icons.groups_outlined),
+              label: const Text('Участники'),
+            ),
           ),
         if (_searching)
           Padding(
@@ -527,6 +571,44 @@ class _ConversationData {
     required this.messages,
     required this.order,
   });
+}
+
+class _ChatParticipantsPanel extends StatelessWidget {
+  final List<ChatParticipant> participants;
+
+  const _ChatParticipantsPanel({required this.participants});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          child: Text(
+            'Участники',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.only(bottom: 12),
+            primary: false,
+            itemCount: participants.length,
+            itemBuilder: (context, index) {
+              final participant = participants[index];
+              final name = participant.name;
+              return ListTile(
+                dense: true,
+                title: Text(name.isEmpty ? participant.roleLabel : name),
+                subtitle: name.isEmpty ? null : Text(participant.roleLabel),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _OrderContextCard extends StatelessWidget {
@@ -795,12 +877,7 @@ class _MessageBubble extends StatelessWidget {
 
     final background = isOwn ? GpmColors.yellowSoft : GpmColors.surface;
     const foreground = GpmColors.black;
-    final roleLabel = switch (message.senderRole) {
-      ChatRole.client => 'Клиент',
-      ChatRole.worker => 'Исполнитель',
-      ChatRole.logist => 'Логист',
-      ChatRole.system => 'Система',
-    };
+    final roleLabel = message.senderRole.label;
 
     return Align(
       alignment: isOwn ? Alignment.centerRight : Alignment.centerLeft,

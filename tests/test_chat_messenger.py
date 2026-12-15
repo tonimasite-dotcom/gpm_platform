@@ -89,6 +89,41 @@ class MessengerTests(unittest.TestCase):
                 self.send(text=text, key=key, user=user)
             self.assertEqual(caught.exception.status_code, 409)
 
+    def test_roster_follows_assignment_and_returns_only_names_and_roles(self):
+        invitation = api.create_account_invitation("synthetic-leader", "worker", created_by="ci")
+        leader = api.redeem_account_invitation(invitation["token"], "Synthetic password 123!")
+        leader_user = {"sub": leader["account_id"], "role": "worker"}
+        api.update_account_profile(leader_user, {"display_name": "Старший смены"})
+        api.update_account_profile(self.worker, {"display_name": "Исполнитель смены"})
+        logist_phone = "+7 900 000-01-23"
+        api.update_account_profile(
+            self.logist, {"display_name": "Логист смены", "phone": logist_phone}
+        )
+        self.order["assigned_worker_ids"].append(leader_user["sub"])
+        self.order["crew_leader_account_id"] = leader_user["sub"]
+        api.save_order(self.order)
+
+        thread, _ = api.get_account_chat_messages(self.thread_id, self.worker)
+        self.assertEqual(thread["participants"], [
+            {"name": "Логист смены", "role": "logist", "is_leader": False},
+            {"name": "Старший смены", "role": "worker", "is_leader": True},
+            {"name": "Исполнитель смены", "role": "worker", "is_leader": False},
+        ])
+        self.assertNotIn("participants", api.list_account_chat_threads(self.worker)[0])
+
+        self.order["assigned_worker_ids"].remove(leader_user["sub"])
+        self.order["logist_account_id"] = ""
+        self.order["logist_phone"] = logist_phone
+        api.save_order(self.order)
+        thread, _ = api.get_account_chat_messages(self.thread_id, self.worker)
+        self.assertEqual(thread["participants"], [
+            {"name": "Логист смены", "role": "logist", "is_leader": False},
+            {"name": "Исполнитель смены", "role": "worker", "is_leader": False},
+        ])
+        with self.assertRaises(HTTPException) as denied:
+            api.get_account_chat_messages(self.thread_id, leader_user)
+        self.assertEqual(denied.exception.status_code, 404)
+
     def test_unassigned_account_cannot_read_send_or_retry(self):
         key = str(uuid4())
         self.send(key=key)

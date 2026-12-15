@@ -182,6 +182,23 @@ class ActiveApiTests(unittest.TestCase):
                 "a-strong-test-password",
             )
             user = api.current_user(f"Bearer {account['access_token']}")
+            api.update_account_profile(user, {"display_name": "Тестовый клиент"})
+            order = api.normalize_external_order(sample_payload())
+            order.update({
+                "created_by": user["sub"],
+                "created_by_role": "client",
+                "status": "IN_PROCESS",
+                "assigned_worker_ids": [invited_worker["sub"]],
+            })
+            api.persist_published_order(order, actor=None)
+            thread_id = api.list_account_chat_threads(user)[0]["id"]
+            thread, _ = api.get_account_chat_messages(thread_id, invited_worker)
+            self.assertEqual(thread["type"], "clientWorker")
+            self.assertEqual(thread["participants"], [
+                {"name": "Тестовый клиент", "role": "client", "is_leader": False},
+                {"name": "", "role": "worker", "is_leader": False},
+            ])
+
             api.revoke_session(user)
             with self.assertRaises(HTTPException) as caught:
                 api.current_user(f"Bearer {account['access_token']}")

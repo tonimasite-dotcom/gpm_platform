@@ -32,6 +32,7 @@ class FakeChatService extends ChatService {
       isOwn: false,
     ),
   ];
+  List<ChatParticipant> participants = const [];
   bool failLoad = false;
   bool archived = false;
   int loads = 0;
@@ -53,6 +54,7 @@ class FakeChatService extends ChatService {
         isArchived: archived,
         requiresLogistAttention: false,
         updatedAt: DateTime(2026, 9, 8),
+        participants: participants,
       ),
       messages: List.of(messages),
     );
@@ -113,6 +115,56 @@ void main() {
   Future<void> close(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox.shrink());
   }
+
+  const leader = ChatParticipant(
+    name: 'Тестовый старший',
+    role: ChatRole.worker,
+    isLeader: true,
+  );
+  const logist = ChatParticipant(name: 'Тестовый логист', role: ChatRole.logist);
+
+  testWidgets('wide chat shows the roster to the left of the conversation', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    service.participants = const [logist, leader];
+    await open(tester);
+
+    expect(find.text('Участники'), findsOneWidget);
+    expect(find.text('Старший бригады'), findsOneWidget);
+    expect(
+      tester.getCenter(find.text('Тестовый старший')).dx,
+      lessThan(tester.getCenter(find.text('Сообщение коллеги')).dx),
+    );
+    await close(tester);
+  });
+
+  testWidgets('mobile roster reflects assignment changes while open', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    service.participants = const [logist, leader];
+    await open(tester);
+
+    expect(find.text('Тестовый старший'), findsNothing);
+    await tester.tap(find.widgetWithText(TextButton, 'Участники'));
+    await tester.pumpAndSettle();
+    expect(find.text('Тестовый старший'), findsOneWidget);
+    expect(find.text('Старший бригады'), findsOneWidget);
+
+    service.participants = const [logist];
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Тестовый старший'), findsNothing);
+    expect(find.text('Тестовый логист'), findsOneWidget);
+    await close(tester);
+  });
 
   testWidgets(
     'sending keeps history and next draft visible without reloading',

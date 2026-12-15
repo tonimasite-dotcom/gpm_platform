@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gpm_platform/main.dart' as app;
 import 'package:gpm_platform/screens/logist/logist_home_screen.dart';
 import 'package:gpm_platform/screens/logist/logist_orders_screen.dart';
+import 'package:gpm_platform/screens/logist/logist_profile_screen.dart';
 import 'package:gpm_platform/screens/logist/logist_workers_screen.dart';
 import 'package:gpm_platform/services/gpm_api_service.dart';
 
@@ -82,6 +83,7 @@ class _CompanyAccessApi extends _DirectoryApi {
   @override
   Future<Map<String, dynamic>> getMyProfile() async => {
     'is_gpm_company_logist': companyLogist,
+    if (companyLogist) 'crm_logist_id': 1,
   };
 
   @override
@@ -110,6 +112,34 @@ class _SearchApi extends GpmApiService {
 
 void main() {
   setUp(() => dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n'));
+
+  testWidgets('logist guide matches how the company publishes orders', (
+    tester,
+  ) async {
+    for (final companyLogist in [true, false]) {
+      app.gpmApi = _CompanyAccessApi(companyLogist);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LogistProfileScreen(key: ValueKey(companyLogist)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Как начать работу'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('CRM ID в TS'),
+        companyLogist ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.textContaining('заполните черновик'),
+        companyLogist ? findsNothing : findsOneWidget,
+      );
+      expect(find.textContaining('оцените каждого'), findsOneWidget);
+    }
+  });
 
   testWidgets('only outside logists see the order creation action', (tester) async {
     for (final companyLogist in [true, false]) {
