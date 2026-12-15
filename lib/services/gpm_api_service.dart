@@ -1065,10 +1065,14 @@ class GpmApiService {
       headers['X-GPM-App-Token'] = _appApiToken.trim();
     }
 
+    final sessionAtRequest = _sessionRevision;
     try {
       final response = await http
           .post(uri, headers: headers, body: jsonEncode(payload))
           .timeout(_requestTimeout);
+      if (sessionAtRequest != _sessionRevision) {
+        return {'success': false, 'error': 'Сессия изменилась'};
+      }
       if (response.statusCode == 401) {
         if (isApiMode) {
           _clearLocalSession();
@@ -1217,10 +1221,14 @@ class GpmApiService {
       headers['X-GPM-App-Token'] = _appApiToken.trim();
     }
 
+    final sessionAtRequest = _sessionRevision;
     try {
       final response = await http
           .patch(uri, headers: headers, body: jsonEncode(patch))
           .timeout(_requestTimeout);
+      if (sessionAtRequest != _sessionRevision) {
+        return {'success': false, 'error': 'Сессия изменилась'};
+      }
       if (response.statusCode == 401 || response.statusCode == 403) {
         if (isApiMode) {
           _clearLocalSession();
