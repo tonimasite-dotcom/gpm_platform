@@ -43,31 +43,37 @@ class RatingV2Tests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, code)
 
     def test_rating_precedes_acceptance_without_changing_finance(self):
+        def finance_snapshot():
+            finance = api.account_finance(self.worker)
+            # Rating updates can reorder orders by storage update time.
+            finance["transactions"].sort(key=lambda item: item["id"])
+            return finance
+
         order = self.active_order(owner=self.client)
         order["logist_account_id"] = self.logist["sub"]
         api.save_order(order)
         api.patch_order_atomically(order["id"], {"status": "DONE_PENDING"}, actor=self.logist, integration=False)
-        before = api.account_finance(self.worker)
+        before = finance_snapshot()
         self.assert_status(409, lambda: api.patch_order_atomically(
             order["id"], {"status": "CONVERTED"}, actor=self.client, integration=False))
-        self.assertEqual(api.account_finance(self.worker), before)
+        self.assertEqual(finance_snapshot(), before)
         self.submit(order)
         self.assertEqual(api.get_order(order["id"])["status"], "DONE_PENDING")
-        self.assertEqual(api.account_finance(self.worker), before)
+        self.assertEqual(finance_snapshot(), before)
         api.patch_order_atomically(order["id"], {"status": "CONVERTED"}, actor=self.client, integration=False)
-        accepted = api.account_finance(self.worker)
+        accepted = finance_snapshot()
         api.patch_order_atomically(order["id"], {"status": "CONVERTED"}, actor=self.client, integration=False)
-        self.assertEqual(api.account_finance(self.worker), accepted)
+        self.assertEqual(finance_snapshot(), accepted)
         self.correction(order, "success")
-        self.assertEqual(api.account_finance(self.worker), accepted)
+        self.assertEqual(finance_snapshot(), accepted)
         second = self.active_order(owner=self.client)
         second.update(logist_account_id=self.logist["sub"], status="CONVERTED")
         api.save_order(second)
         api.patch_order_atomically(second["id"], {"status": "CONVERTED"}, actor=self.client, integration=False)
-        before = api.account_finance(self.worker)
+        before = finance_snapshot()
         self.submit(second)
         self.assertEqual(api.get_order(second["id"])["status"], "CONVERTED")
-        self.assertEqual(api.account_finance(self.worker), before)
+        self.assertEqual(finance_snapshot(), before)
 
     def test_client_rates_only_assigned_workers_on_own_order_without_logist(self):
         order = self.active_order(owner=self.client, workers=[self.worker, self.other])
