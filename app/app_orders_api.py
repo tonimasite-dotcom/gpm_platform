@@ -2468,6 +2468,19 @@ def _visible_worker_rating(review: dict[str, Any]) -> dict[str, Any]:
     return visible_review(review)
 
 
+def order_application_view(application: dict[str, Any]) -> dict[str, Any]:
+    return {key: application[key] for key in (
+        "id", "order_id", "worker_id", "worker_name", "status",
+        "created_at", "decided_at", "decided_by", "decision_reason",
+    ) if key in application}
+
+
+def public_order_worker(worker: dict[str, Any]) -> dict[str, Any]:
+    return {key: worker[key] for key in (
+        "id", "display_name", "full_name", "rating", "rating_summary",
+    ) if key in worker}
+
+
 def order_for_user(order: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
     role = str(user.get("role") or "")
     visible = dict(order)
@@ -2483,6 +2496,12 @@ def order_for_user(order: dict[str, Any], user: dict[str, Any]) -> dict[str, Any
     ]
     visible["assigned_count"] = len(assigned)
     if role in {"client", "logist"}:
+        visible["applications"] = [order_application_view(application) for application in applications]
+        if "assigned_workers" in visible:
+            visible["assigned_workers"] = [
+                public_order_worker(worker) for worker in order.get("assigned_workers") or []
+                if isinstance(worker, dict)
+            ]
         visible["unrated_worker_ids"] = sorted(worker_ratings.workers_without_review(order))
     if role == "worker":
         account_id = str(user.get("sub") or "")
@@ -2563,14 +2582,17 @@ def orders_for_user(
     return [order_for_user(order, user) for order in orders]
 
 
-def enrich_order_worker_profiles(orders: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def enrich_order_worker_profiles(
+    orders: list[dict[str, Any]], *, include_staff_details: bool = False,
+) -> list[dict[str, Any]]:
     summaries: dict[str, dict[str, Any] | None] = {}
     for order in orders:
         for application in order.get("applications") or []:
             worker_id = str(application.get("worker_id") or "")
             if worker_id not in summaries:
                 summaries[worker_id] = worker_summary(worker_id)
-            application["worker"] = summaries[worker_id] or {}
+            worker = summaries[worker_id] or {}
+            application["worker"] = worker if include_staff_details else public_order_worker(worker)
         assigned_workers = []
         for assigned_id in order.get("assigned_worker_ids") or []:
             worker_id = str(assigned_id)
@@ -2578,9 +2600,7 @@ def enrich_order_worker_profiles(orders: list[dict[str, Any]]) -> list[dict[str,
                 summaries[worker_id] = worker_summary(worker_id)
             worker = summaries[worker_id]
             if worker is not None:
-                assigned_workers.append({key: worker[key] for key in (
-                    "id", "display_name", "full_name", "rating", "rating_summary"
-                ) if key in worker})
+                assigned_workers.append(public_order_worker(worker))
         order["assigned_workers"] = assigned_workers
     return orders
 
@@ -3642,6 +3662,12 @@ def resolve_active_logist_account_id(logist_phone: Any) -> str:
 def require_role(user: dict[str, Any], *allowed_roles: str) -> None:
     if user.get("role") not in allowed_roles:
         raise HTTPException(status_code=403, detail="insufficient permissions")
+
+
+def require_company_logist(user: dict[str, Any]) -> None:
+    require_role(user, "logist")
+    if get_account_profile(user).get("is_gpm_company_logist") is not True:
+        raise HTTPException(status_code=403, detail="Раздел доступен только логистам Джи Пи Эм")
 
 
 def validate_order_patch(
@@ -4778,7 +4804,7 @@ def _worker_display_name(account_id: str) -> str:
 
 
 def list_worker_verifications(user: dict[str, Any]) -> list[dict[str, Any]]:
-    require_role(user, "logist")
+    require_company_logist(user)
     init_db()
     with db_connection() as connection:
         if not _is_sqlite_connection(connection):
@@ -4812,7 +4838,7 @@ def list_worker_verifications(user: dict[str, Any]) -> list[dict[str, Any]]:
 def review_worker_verification(
     user: dict[str, Any], submission_id: str, payload: dict[str, Any]
 ) -> dict[str, Any]:
-    require_role(user, "logist")
+    require_company_logist(user)
     status = str(payload.get("status") or "").strip().lower()
     if status not in {"verified", "rejected"}:
         raise HTTPException(status_code=422, detail="status must be verified or rejected")
@@ -4897,7 +4923,7 @@ def review_worker_verification(
 def worker_verification_attachment(
     user: dict[str, Any], submission_id: str
 ) -> tuple[Path, str, str]:
-    require_role(user, "logist")
+    require_company_logist(user)
     with db_connection() as connection:
         if not _is_sqlite_connection(connection):
             with connection.cursor() as cursor:
@@ -5195,7 +5221,7 @@ def worker_summary(worker_id: str) -> dict[str, Any] | None:
 def list_worker_profiles(
     user: dict[str, Any], *, query: str = "", offset: int = 0, limit: int = 20,
 ) -> dict[str, Any]:
-    require_role(user, "logist")
+    require_company_logist(user)
     query = query.strip()
     if len(query) > 100 or offset < 0 or not 1 <= limit <= 100:
         raise HTTPException(status_code=422, detail="invalid worker search or page")
@@ -5264,7 +5290,7 @@ def list_worker_profiles(
 
 
 def staff_update_worker_profile(worker_id: str, patch: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
-    require_role(user, "logist")
+    require_company_logist(user)
     _worker_account(worker_id)
     if not patch or set(patch) - {"employment_type", "nationality"}:
         raise HTTPException(status_code=422, detail="only employment type and citizenship can be edited")
@@ -6378,19 +6404,24 @@ async def me(
 
 @app.get("/app-api/logist/workers")
 async def get_workers_for_staff(
+    response: Response,
     authorization: str | None = Header(default=None),
     q: str = Query(default="", max_length=100),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
 ) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
     user = await authenticated_user(authorization)
     return await asyncio.to_thread(list_worker_profiles, user, query=q, offset=offset, limit=limit)
 
 
 @app.get("/app-api/logist/workers/{worker_id}")
-async def get_worker_profile_for_staff(worker_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+async def get_worker_profile_for_staff(
+    worker_id: str, response: Response, authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
     user = await authenticated_user(authorization)
-    require_role(user, "logist")
+    await asyncio.to_thread(require_company_logist, user)
     summary = await asyncio.to_thread(worker_summary, worker_id)
     if summary is None:
         raise HTTPException(status_code=404, detail="worker not found")
@@ -6647,8 +6678,10 @@ async def address_suggestions(
 
 @app.get("/app-api/me/orders")
 async def get_my_orders(
+    response: Response,
     authorization: str | None = Header(default=None),
 ) -> dict[str, list[dict[str, Any]]]:
+    response.headers["Cache-Control"] = "no-store"
     user = await authenticated_user(authorization)
     orders = await asyncio.to_thread(list_orders)
     profile = None
@@ -6656,7 +6689,13 @@ async def get_my_orders(
         profile = await asyncio.to_thread(get_account_profile, user)
     visible = orders_for_user(orders, user, profile=profile)
     if user.get("role") in {"logist", "client"}:
-        visible = await asyncio.to_thread(enrich_order_worker_profiles, visible)
+        include_staff_details = (
+            user.get("role") == "logist"
+            and (profile or {}).get("is_gpm_company_logist") is True
+        )
+        visible = await asyncio.to_thread(
+            enrich_order_worker_profiles, visible, include_staff_details=include_staff_details,
+        )
     return {"orders": visible}
 
 
@@ -6778,7 +6817,7 @@ async def create_my_order_application(
 ) -> dict[str, Any]:
     user = await authenticated_user(authorization)
     application = await asyncio.to_thread(apply_to_order_atomically, order_id, user)
-    return {"success": True, "application": application}
+    return {"success": True, "application": order_application_view(application)}
 
 
 @app.patch("/app-api/me/orders/{order_id:path}/applications/{application_id}")
@@ -6803,7 +6842,7 @@ async def decide_my_order_application(
         decision,
         user,
     )
-    return {"success": True, "application": application}
+    return {"success": True, "application": order_application_view(application)}
 
 
 @app.post("/app-api/me/orders")

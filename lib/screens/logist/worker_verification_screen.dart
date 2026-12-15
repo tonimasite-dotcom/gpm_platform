@@ -27,7 +27,10 @@ class _WorkerVerificationScreenState extends State<WorkerVerificationScreen> {
   Future<void> _loadVerifications() async {
     if (!mounted) return;
     final revision = ++_queueRevision;
-    setState(() => _verificationLoading = true);
+    setState(() {
+      _verificationLoading = true;
+      _verificationQueue = [];
+    });
     try {
       final queue = await gpmApi.getWorkerVerificationQueue();
       if (mounted && revision == _queueRevision) {

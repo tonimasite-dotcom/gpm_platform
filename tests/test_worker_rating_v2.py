@@ -209,7 +209,7 @@ class RatingV2Tests(unittest.TestCase):
         order["applications"] = [{"id": "client-visible-application", "worker_id": self.worker["sub"], "status": "PENDING"}]
         api.save_order(order)
         with patch.object(api, "authenticated_user", AsyncMock(return_value=self.client)):
-            response = asyncio.run(api.get_my_orders(None))
+            response = asyncio.run(api.get_my_orders(Response(), None))
         own_order = next(item for item in response["orders"] if item["id"] == order["id"])
         self.assertNotIn("worker_reviews", own_order)
         worker = own_order["applications"][0]["worker"]
@@ -224,7 +224,7 @@ class RatingV2Tests(unittest.TestCase):
         order = self.active_order(owner=self.client)
         self.assertFalse(order.get("applications"))
         with patch.object(api, "authenticated_user", AsyncMock(return_value=self.client)):
-            response = asyncio.run(api.get_my_orders(None))
+            response = asyncio.run(api.get_my_orders(Response(), None))
         own = next(item for item in response["orders"] if item["id"] == order["id"])
         public = own["assigned_workers"][0]
         self.assertEqual(set(public), {"id", "display_name", "full_name", "rating", "rating_summary"})

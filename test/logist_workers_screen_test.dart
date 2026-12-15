@@ -129,6 +129,20 @@ void main() {
     }
   });
 
+  testWidgets('outside logists cannot open the directory or the document queue', (tester) async {
+    final api = _CompanyAccessApi(false);
+    app.gpmApi = api;
+    await tester.pumpWidget(const MaterialApp(home: LogistHomeScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Исполнители'), findsNothing);
+    expect(api.requests, isEmpty);
+
+    await tester.tap(find.text('Профиль'));
+    await tester.pumpAndSettle();
+    expect(find.text('Проверка документов'), findsNothing);
+    expect(api.requests, isEmpty);
+  });
+
   testWidgets('workers directory opens the document review queue', (tester) async {
     app.gpmApi = _CompanyAccessApi(true);
     await tester.pumpWidget(
@@ -149,7 +163,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final api = _DirectoryApi();
+    final api = _CompanyAccessApi(true);
     app.gpmApi = api;
     await tester.pumpWidget(const MaterialApp(home: LogistHomeScreen()));
     await tester.pumpAndSettle();

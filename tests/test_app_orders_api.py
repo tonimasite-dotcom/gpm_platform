@@ -1591,6 +1591,9 @@ class ActiveApiTests(unittest.TestCase):
                         "verification-logist", "strong-logist-password"
                     )["access_token"]
                 )
+                with api.db_connection() as connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    api.crm_logist_ids.grant(connection, logist["sub"], assigned_by="test")
                 api.update_account_profile(
                     worker,
                     {

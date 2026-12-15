@@ -40,7 +40,15 @@ class TesterFeedbackTests(unittest.TestCase):
         account = api.redeem_account_invitation(invitation["token"], "Synthetic password 123!")
         return {"sub": account["account_id"], "username": name, "role": role}
 
+    def enroll_company_logist(self):
+        with api.db_connection() as connection:
+            if api._is_sqlite_connection(connection):
+                connection.execute("BEGIN IMMEDIATE")
+            api.crm_logist_ids.grant(connection, self.logist["sub"], assigned_by="test")
+            connection.commit()
+
     def test_registration_requires_and_saves_worker_citizenship(self):
+        self.enroll_company_logist()
         for nationality in (True, False):
             invitation = api.create_account_invitation(
                 f"registration-worker-{nationality}", "worker", created_by="test")
@@ -177,10 +185,13 @@ class TesterFeedbackTests(unittest.TestCase):
             api.patch_order_atomically(order["id"], {"workers_count": 1}, actor=self.logist, integration=False)
 
     def test_worker_summary_is_current_and_does_not_expose_passport_or_payout(self):
+        self.enroll_company_logist()
         api.update_account_profile(self.worker, {"nationality": True, "display_name": "Current worker", "card_last4": "1234"})
         order = self.active_order(owner=self.logist)
         order["applications"] = [{"id": "application", "worker_id": self.worker["sub"]}]
-        projection = api.enrich_order_worker_profiles(api.orders_for_user([order], self.logist))
+        projection = api.enrich_order_worker_profiles(
+            api.orders_for_user([order], self.logist), include_staff_details=True,
+        )
         worker = projection[0]["applications"][0]["worker"]
         self.assertTrue(worker["nationality"])
         self.assertEqual(worker["display_name"], "Current worker")
@@ -188,10 +199,14 @@ class TesterFeedbackTests(unittest.TestCase):
         self.assertNotIn("card_last4", worker)
         self.assertNotIn("passport", worker)
         api.staff_update_worker_profile(self.worker["sub"], {"nationality": False}, self.logist)
-        worker = api.enrich_order_worker_profiles(api.orders_for_user([order], self.logist))[0]["applications"][0]["worker"]
+        refreshed = api.enrich_order_worker_profiles(
+            api.orders_for_user([order], self.logist), include_staff_details=True,
+        )
+        worker = refreshed[0]["applications"][0]["worker"]
         self.assertFalse(worker["nationality"])
 
     def test_citizenship_discovery_and_applications_use_the_current_profile(self):
+        self.enroll_company_logist()
         api.update_account_profile(self.worker, {"nationality": True, "cities": ["Москва"]})
         api.update_account_profile(self.other, {"nationality": False, "cities": ["Москва"]})
         orders = {}
@@ -224,7 +239,9 @@ class TesterFeedbackTests(unittest.TestCase):
         # An existing application must show the corrected profile, not a snapshot.
         api.staff_update_worker_profile(self.worker["sub"], {"nationality": False}, self.logist)
         for order in orders.values():
-            projected = api.enrich_order_worker_profiles([api.get_order(order["id"])])[0]
+            projected = api.enrich_order_worker_profiles(
+                [api.get_order(order["id"])], include_staff_details=True,
+            )[0]
             own = next(item for item in projected["applications"] if item["worker_id"] == self.worker["sub"])
             self.assertIs(own["worker"]["nationality"], False)
         with self.assertRaises(HTTPException) as caught:
@@ -254,6 +271,7 @@ class TesterFeedbackTests(unittest.TestCase):
             {"national": None, "nationality": "ru"}, {"nationality": False}))
 
     def test_only_logist_can_manage_employment_and_other_profile_fields_are_rejected(self):
+        self.enroll_company_logist()
         api.update_account_profile(self.worker, {"nationality": True})
         updated = api.staff_update_worker_profile(self.worker["sub"], {"employment_type": "state"}, self.logist)
         self.assertEqual(updated["employment_type"], "state")
@@ -268,6 +286,7 @@ class TesterFeedbackTests(unittest.TestCase):
             api.staff_update_worker_profile(self.worker["sub"], {"email": "test@example.test"}, self.logist)
 
     def test_worker_can_set_citizenship_once_and_logist_can_correct_it(self):
+        self.enroll_company_logist()
         self.assertFalse(api.get_account_profile(self.worker)["nationality_recorded"])
         api.update_account_profile(self.worker, {"display_name": "Synthetic worker"})
         self.assertFalse(api.get_account_profile(self.worker)["nationality_recorded"])
@@ -290,6 +309,7 @@ class TesterFeedbackTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 403)
 
     def test_worker_directory_includes_workers_without_orders_and_only_staff_summary(self):
+        self.enroll_company_logist()
         api.update_account_profile(self.worker, {
             "display_name": "Рабочий без откликов", "nationality": False,
             "phone": "+7 (900) 123-45-67", "payout_account": "synthetic-private-account",
@@ -308,6 +328,7 @@ class TesterFeedbackTests(unittest.TestCase):
         self.assertEqual(refreshed["employment_type"], "state")
 
     def test_worker_directory_search_pagination_and_literal_wildcards(self):
+        self.enroll_company_logist()
         api.update_account_profile(self.worker, {"display_name": "Ёлкин_Тест%овый", "phone": "+7 (900) 123-45-67"})
         for query in ["ёЛКиН", "8 900 123 45 67", "+7 (900)", "%", "_", "TEST-WORKER"]:
             with self.subTest(query=query):
@@ -322,8 +343,11 @@ class TesterFeedbackTests(unittest.TestCase):
         self.assertEqual(api.list_worker_profiles(self.logist, offset=second["next_offset"])["workers"], [])
 
     def test_worker_directory_authentication_and_bounds(self):
+        self.enroll_company_logist()
         login = api.check_app_credentials("test-logist", "Synthetic password 123!")
-        result = asyncio.run(api.get_workers_for_staff(authorization="Bearer " + login["access_token"], q="", offset=0, limit=20))
+        result = asyncio.run(api.get_workers_for_staff(
+            api.Response(), authorization="Bearer " + login["access_token"], q="", offset=0, limit=20,
+        ))
         self.assertEqual(len(result["workers"]), 2)
         for actor in [self.worker, self.client]:
             with self.assertRaises(HTTPException) as caught:
@@ -394,6 +418,7 @@ class TesterFeedbackTests(unittest.TestCase):
             api.init_db()
             self.client = self.actor("client", "postgres-feedback-client")
             self.logist = self.actor("logist", "postgres-feedback-logist")
+            self.enroll_company_logist()
             self.worker = self.actor("worker", "postgres-feedback-worker")
             self.other = self.actor("worker", "postgres-feedback-other")
             self.assert_concurrent_citizenship_is_saved_once(self.worker)
@@ -430,6 +455,7 @@ class TesterFeedbackTests(unittest.TestCase):
             self.assertEqual(api.account_finance(self.worker)["available"], 3500)
 
     def test_logist_citizenship_correction_invalidates_passport_but_employment_does_not(self):
+        self.enroll_company_logist()
         api.update_account_profile(self.worker, {"display_name": "Synthetic Worker", "nationality": True})
         submission = api.submit_worker_verification(self.worker, "identity", {
             "data": {
@@ -482,6 +508,7 @@ class TesterFeedbackTests(unittest.TestCase):
         self.assertEqual(api.get_account_profile(self.other)["rating"], 2)
 
     def test_reviews_are_private_and_directory_reflects_saved_ratings(self):
+        self.enroll_company_logist()
         order = self.ready_for_review(workers=[self.worker, self.other])
         api.review_order_worker_atomically(order["id"], self.worker["sub"], "fail", self.logist, reason="Тестовая причина")
         reviewed = api.review_order_worker_atomically(order["id"], self.other["sub"], "excellent", self.logist, reason="Тестовая причина")
@@ -505,6 +532,7 @@ class TesterFeedbackTests(unittest.TestCase):
         self.assertEqual(api.get_order(order["id"])["worker_reviews"], order["worker_reviews"])
 
     def test_rating_and_counters_cannot_be_edited_through_profile_endpoints(self):
+        self.enroll_company_logist()
         for field in ("rating", "success_requests", "fail_requests"):
             with self.assertRaises(HTTPException) as caught:
                 api.update_account_profile(self.worker, {field: 100})

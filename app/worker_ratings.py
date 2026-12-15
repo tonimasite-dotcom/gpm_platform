@@ -385,16 +385,23 @@ def history(worker_id: str, user: dict, *, offset: int = 0, limit: int = 20,
         raise HTTPException(status_code=403, detail="История доступна только рабочему и логисту")
     if offset < 0 or not 1 <= limit <= 100:
         raise HTTPException(status_code=422, detail="Некорректная страница")
-    profile = api.get_account_profile(api._worker_account(worker_id))
-    actor_profile = api.get_account_profile(user) if role == "logist" else None
     orders = _worker_orders(worker_id)
+    matching_orders = [
+        order for order in orders
+        if order_id is None or order_id in (str(order.get("id") or ""), str(order.get("external_order_id") or ""))
+    ]
+    manages = role == "logist"
+    if manages:
+        actor_profile = api.get_account_profile(user)
+        matching_orders = [
+            order for order in matching_orders
+            if api.logist_owns_order(order, user, profile=actor_profile)
+        ]
+        if not matching_orders and actor_profile.get("is_gpm_company_logist") is not True:
+            raise HTTPException(status_code=403, detail="Рейтинг доступен по своим заявкам")
+    profile = api.get_account_profile(api._worker_account(worker_id))
     items = []
-    for order in orders:
-        if order_id is not None and order_id not in {str(order.get("id") or ""), str(order.get("external_order_id") or "")}:
-            continue
-        manages = role == "logist" and api.logist_owns_order(order, user, profile=actor_profile)
-        if role == "logist" and not manages:
-            continue
+    for order in matching_orders:
         review = (order.get("worker_reviews") or {}).get(worker_id)
         if not isinstance(review, dict) and order.get("status") not in {"DONE_PENDING", "CONVERTED"}:
             continue

@@ -76,7 +76,15 @@ class _ProfileApi extends GpmApiService {
 }
 
 class _ReviewApi extends _ProfileApi {
-  _ReviewApi() : super(recorded: true);
+  _ReviewApi({this.companyLogist = true}) : super(recorded: true);
+
+  final bool companyLogist;
+
+  @override
+  Future<Map<String, dynamic>> getMyProfile() async => {
+    ...await super.getMyProfile(),
+    'is_gpm_company_logist': companyLogist,
+  };
 
   final order = <String, dynamic>{
     'id': 'review-order',
@@ -105,6 +113,10 @@ class _ReviewApi extends _ProfileApi {
           'display_name': id == 'first-worker'
               ? 'Первый рабочий'
               : 'Второй рабочий',
+          'identity_status': 'verified',
+          'npd_status': 'verified',
+          'phone_number': '+70000000000',
+          'rating': 2,
         },
       },
   ];
@@ -183,6 +195,27 @@ void main() {
       expect(api.saved!.containsKey('nationality'), isFalse);
     });
   }
+
+  testWidgets('outside logist sees the applicant rating without staff data', (
+    tester,
+  ) async {
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
+    final api = _ReviewApi(companyLogist: false);
+    app.gpmApi = api;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LogistOrderDetailsScreen(order: api.order, onUpdate: () {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Первый рабочий'), findsWidgets);
+    expect(find.textContaining('Рейтинг: 2'), findsWidgets);
+    expect(find.text('Профиль и данные'), findsNothing);
+    expect(find.text('Паспорт подтвержден'), findsNothing);
+    expect(find.text('Самозанятый'), findsNothing);
+    expect(find.textContaining('+70000000000'), findsNothing);
+  });
 
   testWidgets('logist opens profile from an application and saves staff data', (
     tester,

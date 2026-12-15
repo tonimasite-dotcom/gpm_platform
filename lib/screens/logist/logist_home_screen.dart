@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../../main.dart' show gpmApi;
 import '../../widgets/gpm_bottom_navigation_bar.dart';
 import '../../models/chat_models.dart';
 import '../chats/chat_threads_screen.dart';
@@ -17,6 +19,7 @@ class LogistHomeScreen extends StatefulWidget {
 class _LogistHomeScreenState extends State<LogistHomeScreen> {
   int _currentIndex = 0;
   final Set<int> _visited = {0};
+  late final Future<bool> _companyAccess = gpmApi.isCompanyLogist();
 
   @override
   Widget build(BuildContext context) {
@@ -43,36 +46,43 @@ class _LogistHomeScreenState extends State<LogistHomeScreen> {
           ),
         ),
       ),
-      bottomNavigationBar: GpmBottomNavigationBar(
-        type: BottomNavigationBarType.fixed,
-        selectedFontSize: 11,
-        unselectedFontSize: 11,
-        currentIndex: _currentIndex,
-        onTap: (index) {
-          setState(() {
-            _currentIndex = index;
-            _visited.add(index);
-          });
+      bottomNavigationBar: FutureBuilder<bool>(
+        future: _companyAccess,
+        builder: (context, snapshot) {
+          final visibleTabs = [0, if (snapshot.data == true) 1, 2, 3, 4];
+          const items = [
+            BottomNavigationBarItem(
+              icon: Icon(Icons.assignment),
+              label: 'Заказы',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.people_outline),
+              label: 'Исполнители',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.forum_outlined),
+              label: 'Чаты',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.analytics),
+              label: 'Аналитика',
+            ),
+            BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Профиль'),
+          ];
+          return GpmBottomNavigationBar(
+            type: BottomNavigationBarType.fixed,
+            selectedFontSize: 11,
+            unselectedFontSize: 11,
+            currentIndex: visibleTabs.indexOf(_currentIndex),
+            onTap: (index) {
+              setState(() {
+                _currentIndex = visibleTabs[index];
+                _visited.add(_currentIndex);
+              });
+            },
+            items: [for (final index in visibleTabs) items[index]],
+          );
         },
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.assignment),
-            label: 'Заказы',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.people_outline),
-            label: 'Исполнители',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.forum_outlined),
-            label: 'Чаты',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.analytics),
-            label: 'Аналитика',
-          ),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Профиль'),
-        ],
       ),
     );
   }

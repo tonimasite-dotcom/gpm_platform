@@ -36,11 +36,7 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
     _createOrderAccess = _loadCreateOrderAccess();
   }
 
-  Future<bool> _loadCreateOrderAccess() async {
-    if (!gpmApi.isApiMode) return true;
-    final profile = await gpmApi.getMyProfile();
-    return profile['is_gpm_company_logist'] != true;
-  }
+  Future<bool> _loadCreateOrderAccess() async => !await gpmApi.isCompanyLogist();
 
   Future<List<Map<String, dynamic>>> _loadOrders() async {
     final orders = await gpmApi.getOrders();
@@ -610,12 +606,23 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
   late Future<List<Map<String, dynamic>>> _applicationsFuture;
   late Map<String, dynamic> order;
   bool _isUpdating = false;
+  bool _companyWorkerAccess = false;
 
   @override
   void initState() {
     super.initState();
     order = Map<String, dynamic>.from(widget.order);
     _applicationsFuture = _loadApplications();
+    _loadWorkerAccess();
+  }
+
+  Future<void> _loadWorkerAccess() async {
+    try {
+      final allowed = await gpmApi.isCompanyLogist();
+      if (mounted) setState(() => _companyWorkerAccess = allowed);
+    } catch (_) {
+      if (mounted) setState(() => _companyWorkerAccess = false);
+    }
   }
 
   Future<List<Map<String, dynamic>>> _loadApplications() {
@@ -1050,9 +1057,11 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
                       .map(
                         (application) => _ApplicationCard(
                           application: application,
-                          onProfile: () => _openWorkerProfile(
-                            application['worker_id'].toString(),
-                          ),
+                          onProfile: _companyWorkerAccess
+                              ? () => _openWorkerProfile(
+                                  application['worker_id'].toString(),
+                                )
+                              : null,
                           isUpdating: _isUpdating,
                           onApprove: () =>
                               _approve(application['id'].toString()),
@@ -1204,7 +1213,7 @@ class _WorkerResultButtons extends StatelessWidget {
 }
 
 class _ApplicationCard extends StatelessWidget {
-  final VoidCallback onProfile;
+  final VoidCallback? onProfile;
   final Map<String, dynamic> application;
   final bool isUpdating;
   final VoidCallback onApprove;
@@ -1225,6 +1234,9 @@ class _ApplicationCard extends StatelessWidget {
     final worker = application['worker'] is Map
         ? Map<String, dynamic>.from(application['worker'])
         : <String, dynamic>{};
+    final showStaffDetails = onProfile != null &&
+        worker.containsKey('identity_status') &&
+        worker.containsKey('npd_status');
     final priorityGroup = worker['priority_group'] is int
         ? worker['priority_group'] as int
         : 0;
@@ -1245,6 +1257,7 @@ class _ApplicationCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     worker['full_name'] ??
+                        worker['display_name'] ??
                         application['worker_name'] ??
                         'Исполнитель',
                     style: const TextStyle(fontWeight: FontWeight.bold),
@@ -1257,70 +1270,73 @@ class _ApplicationCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _StatusPill(
-                  text: 'Группа $priorityGroup',
-                  color: _priorityColor(priorityGroup),
-                ),
-                _StatusPill(
-                  text: worker['employment_type'] == 'state'
-                      ? 'Штатный'
-                      : 'Наемник',
-                  color: worker['employment_type'] == 'state'
-                      ? Colors.purple
-                      : Colors.blue,
-                ),
-                _StatusPill(
-                  text: worker['nationality'] == null
-                      ? 'Гражданство не указано'
-                      : worker['nationality'] == true
-                      ? 'РФ'
-                      : 'Не РФ',
-                  color: worker['nationality'] == true
-                      ? Colors.green
-                      : Colors.orange,
-                ),
-                _StatusPill(
-                  text: hasPassport
-                      ? 'Паспорт подтвержден'
-                      : 'Паспорт не подтвержден',
-                  color: hasPassport ? Colors.green : Colors.orange,
-                ),
-                _StatusPill(
-                  text: hasInn ? 'Самозанятый' : 'Без ИНН',
-                  color: hasInn ? Colors.green : Colors.grey,
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${worker['phone_number'] ?? ''} · ${worker['telegram'] ?? ''}',
-              style: TextStyle(color: Colors.grey[700]),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              workerRatingSummary(worker),
-              style: TextStyle(color: Colors.grey[700]),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: isUpdating ? null : onProfile,
-                child: const GpmButtonContent(
-                  icon: Icon(Icons.manage_accounts_outlined),
-                  label: Text('Профиль и данные'),
+            if (showStaffDetails) ...[
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _StatusPill(
+                    text: 'Группа $priorityGroup',
+                    color: _priorityColor(priorityGroup),
+                  ),
+                  _StatusPill(
+                    text: worker['employment_type'] == 'state'
+                        ? 'Штатный'
+                        : 'Наемник',
+                    color: worker['employment_type'] == 'state'
+                        ? Colors.purple
+                        : Colors.blue,
+                  ),
+                  _StatusPill(
+                    text: worker['nationality'] == null
+                        ? 'Гражданство не указано'
+                        : worker['nationality'] == true
+                        ? 'РФ'
+                        : 'Не РФ',
+                    color: worker['nationality'] == true
+                        ? Colors.green
+                        : Colors.orange,
+                  ),
+                  _StatusPill(
+                    text: hasPassport
+                        ? 'Паспорт подтвержден'
+                        : 'Паспорт не подтвержден',
+                    color: hasPassport ? Colors.green : Colors.orange,
+                  ),
+                  _StatusPill(
+                    text: hasInn ? 'Самозанятый' : 'Без ИНН',
+                    color: hasInn ? Colors.green : Colors.grey,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${worker['phone_number'] ?? ''} · ${worker['telegram'] ?? ''}',
+                style: TextStyle(color: Colors.grey[700]),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                workerRatingSummary(worker),
+                style: TextStyle(color: Colors.grey[700]),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: isUpdating ? null : onProfile,
+                  child: const GpmButtonContent(
+                    icon: Icon(Icons.manage_accounts_outlined),
+                    label: Text('Профиль и данные'),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Гражданство и тип занятости',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
+              const SizedBox(height: 4),
+              const Text(
+                'Гражданство и тип занятости',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+            ] else
+              WorkerPublicRating(worker: worker),
             if (isPending) ...[
               const SizedBox(height: 12),
               GpmActionButtons(

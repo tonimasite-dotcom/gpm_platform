@@ -177,13 +177,11 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
               _ProfileHeader(
                 icon: Icons.support_agent,
                 title: 'Кабинет логиста',
-                subtitle:
-                    'Проверьте рабочие контакты и город. '
-                    'Документы исполнителей проверяются в разделе «Рабочие».',
+                subtitle: 'Проверьте рабочие контакты и город.',
               ),
               const SizedBox(height: 16),
               CompanyLogistCrmIdCard(crmId: _crmLogistId),
-              if (gpmApi.isApiMode) ...[
+              if (gpmApi.isApiMode && _crmLogistId != null) ...[
                 OutlinedButton(
                   onPressed: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(
