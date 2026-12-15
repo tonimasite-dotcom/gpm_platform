@@ -3618,40 +3618,38 @@ def logist_owns_order(
     return bool(routed_phone and current_phone and routed_phone == current_phone)
 
 
+def _active_logist_ids_for_phone(connection: Any, target_phone: str) -> list[str]:
+    sqlite = _is_sqlite_connection(connection)
+    phone = (
+        "CASE WHEN json_valid(p.data) THEN json_extract(p.data, '$.phone') END"
+        if sqlite else "p.data->>'phone'"
+    )
+    query = f"""
+        SELECT a.account_id, {phone}
+        FROM {ACCOUNTS_TABLE_NAME} a
+        LEFT JOIN {PROFILES_TABLE_NAME} p ON p.account_id = a.account_id
+        WHERE a.role = 'logist' AND a.is_active = TRUE
+    """
+    if sqlite:
+        rows = connection.execute(query).fetchall()
+    else:
+        with connection.cursor() as cursor:
+            cursor.execute(query)
+            rows = cursor.fetchall()
+    return [
+        str(account_id)
+        for account_id, value in rows
+        if normalized_phone_identity(value) == target_phone
+    ]
+
+
 def resolve_active_logist_account_id(logist_phone: Any) -> str:
     target_phone = normalized_phone_identity(logist_phone)
     if len(target_phone) != 10:
         raise ValueError("logist_phone must contain a valid Russian phone number")
     init_db()
     with db_connection() as connection:
-        if not _is_sqlite_connection(connection):
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    f"""
-                    SELECT a.account_id, p.data
-                    FROM {ACCOUNTS_TABLE_NAME} a
-                    LEFT JOIN {PROFILES_TABLE_NAME} p ON p.account_id = a.account_id
-                    WHERE a.role = %s AND a.is_active = TRUE
-                    """,
-                    ("logist",),
-                )
-                rows = cursor.fetchall()
-        else:
-            rows = connection.execute(
-                f"""
-                SELECT a.account_id, p.data
-                FROM {ACCOUNTS_TABLE_NAME} a
-                LEFT JOIN {PROFILES_TABLE_NAME} p ON p.account_id = a.account_id
-                WHERE a.role = ? AND a.is_active = 1
-                """,
-                ("logist",),
-            ).fetchall()
-    matches = [
-        str(row[0])
-        for row in rows
-        if normalized_phone_identity(_profile_from_row((row[1],)).get("phone"))
-        == target_phone
-    ]
+        matches = _active_logist_ids_for_phone(connection, target_phone)
     if not matches:
         raise ValueError("logist_phone does not match an active GPM logist")
     if len(matches) > 1:
@@ -5818,6 +5816,72 @@ def _chat_thread_access(
     return False, order
 
 
+def _chat_participants(
+    connection: Any, order: dict[str, Any], thread_type: str
+) -> list[dict[str, Any]]:
+    account_roles: dict[str, str] = {}
+    creator_id = str(order.get("created_by") or "")
+    logist_id = str(order.get("logist_account_id") or "")
+    if not logist_id and order.get("created_by_role") == "logist":
+        logist_id = creator_id
+    if not logist_id:
+        phone = normalized_phone_identity(order.get("logist_phone"))
+        if phone:
+            matches = _active_logist_ids_for_phone(connection, phone)
+            if len(matches) == 1:
+                logist_id = matches[0]
+    if logist_id:
+        account_roles[logist_id] = "logist"
+    if thread_type == "clientWorker" and creator_id:
+        account_roles[creator_id] = "client"
+
+    assigned = crew_storage.assigned(order)
+    leader_id = str(order.get("crew_leader_account_id") or "")
+    if leader_id in assigned:
+        account_roles.setdefault(leader_id, "worker")
+    for worker_id in assigned:
+        account_roles.setdefault(worker_id, "worker")
+    if not account_roles:
+        return []
+
+    sqlite = _is_sqlite_connection(connection)
+    if sqlite:
+        display_name = (
+            "CASE WHEN json_valid(p.data) THEN json_extract(p.data, '$.display_name') END"
+        )
+        in_roster = "a.account_id IN (SELECT value FROM json_each(?))"
+    else:
+        display_name = "p.data->>'display_name'"
+        in_roster = "a.account_id = ANY(%s)"
+    query = f"""
+        SELECT a.account_id, a.role, NULLIF({display_name}, a.username)
+        FROM {ACCOUNTS_TABLE_NAME} a
+        LEFT JOIN {PROFILES_TABLE_NAME} p ON p.account_id = a.account_id
+        WHERE a.is_active = TRUE AND {in_roster}
+    """
+    ids = list(account_roles)
+    if sqlite:
+        rows = connection.execute(query, (json.dumps(ids),)).fetchall()
+    else:
+        with connection.cursor() as cursor:
+            cursor.execute(query, (ids,))
+            rows = cursor.fetchall()
+    names = {
+        str(account_id): str(name or "").strip()
+        for account_id, role, name in rows
+        if account_roles.get(str(account_id)) == role
+    }
+    return [
+        {
+            "name": names[account_id],
+            "role": role,
+            "is_leader": role == "worker" and account_id == leader_id,
+        }
+        for account_id, role in account_roles.items()
+        if account_id in names
+    ]
+
+
 def _chat_thread_title(thread_type: str, order: dict[str, Any]) -> str:
     external_order_id = str(order.get("external_order_id") or "").strip()
     if str(order.get("source") or "") in {"external", "crm"} and external_order_id:
@@ -5962,6 +6026,7 @@ def get_account_chat_messages(
         )
         if not allowed or row is None or order is None:
             raise HTTPException(status_code=404, detail="chat thread not found")
+        participants = _chat_participants(connection, order, str(row[2]))
         messages = [
             _serialize_chat_message(item, str(user.get("sub") or ""))
             for item in _messages_for_thread_in_connection(connection, thread_id)
@@ -5999,6 +6064,7 @@ def get_account_chat_messages(
         "is_archived": _is_chat_archived(row, order),
         "requires_logist_attention": bool(row[4]),
         "unread_count": 0,
+        "participants": participants,
         "updated_at": messages[-1]["created_at"] if messages else serialize_datetime(
             parse_db_datetime(row[6]) or utc_now()
         ),
@@ -6584,6 +6650,7 @@ async def my_chat_threads(
 @app.get("/app-api/me/chats/{thread_id:path}")
 async def my_chat_messages(
     thread_id: str,
+    response: Response,
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     user = await authenticated_user(authorization)
@@ -6592,6 +6659,7 @@ async def my_chat_messages(
         thread_id,
         user,
     )
+    response.headers["Cache-Control"] = "no-store"
     return {"thread": thread, "messages": messages}
 
 

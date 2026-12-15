@@ -34,5 +34,11 @@ void main() {
     expect(find.text('Отправить паспорт на проверку'), findsOneWidget);
     expect(find.text('Отправить заявку на подтверждение'), findsOneWidget);
     expect(find.text('Dev действия'), findsNothing);
+
+    await tester.tap(find.text('Как начать работу'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('основного разворота паспорта'), findsWidgets);
+    expect(find.textContaining('самозанятости (НПД)'), findsOneWidget);
+    expect(find.textContaining('чат заявки'), findsOneWidget);
   });
 }

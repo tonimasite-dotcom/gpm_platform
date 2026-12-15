@@ -1,4 +1,58 @@
-enum ChatRole { client, worker, logist, system }
+enum ChatRole {
+  client,
+  worker,
+  logist,
+  system;
+
+  String get label => switch (this) {
+    ChatRole.client => 'Клиент',
+    ChatRole.worker => 'Исполнитель',
+    ChatRole.logist => 'Логист',
+    ChatRole.system => 'Система',
+  };
+}
+
+class ChatParticipant {
+  final String name;
+  final ChatRole role;
+  final bool isLeader;
+
+  const ChatParticipant({
+    required this.name,
+    required this.role,
+    this.isLeader = false,
+  });
+
+  String get roleLabel => isLeader && role == ChatRole.worker
+      ? 'Старший бригады'
+      : role.label;
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'role': role.name,
+    'is_leader': isLeader,
+  };
+
+  static List<ChatParticipant> parseList(Object? value) {
+    if (value is! List) return const [];
+    return [
+      for (final item in value.whereType<Map>())
+        if (_parseRole(item['role']) case final role?)
+          ChatParticipant(
+            name: item['name']?.toString().trim() ?? '',
+            role: role,
+            isLeader: item['is_leader'] == true,
+          ),
+    ];
+  }
+
+  static ChatRole? _parseRole(Object? value) => switch (value) {
+    'client' => ChatRole.client,
+    'worker' => ChatRole.worker,
+    'logist' => ChatRole.logist,
+    _ => null,
+  };
+}
 
 enum ChatThreadType { clientLogist, workerLogist, clientWorker, support }
 
@@ -12,6 +66,7 @@ class ChatThread {
   final bool requiresLogistAttention;
   final int unreadCount;
   final DateTime updatedAt;
+  final List<ChatParticipant> participants;
 
   const ChatThread({
     required this.id,
@@ -23,6 +78,7 @@ class ChatThread {
     required this.requiresLogistAttention,
     this.unreadCount = 0,
     required this.updatedAt,
+    this.participants = const [],
   });
 
   bool isVisibleFor(ChatRole role) {
@@ -58,6 +114,8 @@ class ChatThread {
       'requires_logist_attention': requiresLogistAttention,
       'unread_count': unreadCount,
       'updated_at': updatedAt.toUtc().toIso8601String(),
+      if (participants.isNotEmpty)
+        'participants': participants.map((item) => item.toJson()).toList(),
     };
   }
 
@@ -74,6 +132,7 @@ class ChatThread {
       isArchived: json['is_archived'] == true,
       requiresLogistAttention: json['requires_logist_attention'] == true,
       unreadCount: (json['unread_count'] as int?) ?? 0,
+      participants: ChatParticipant.parseList(json['participants']),
       updatedAt:
           DateTime.tryParse(json['updated_at']?.toString() ?? '') ??
           DateTime.now(),
@@ -99,6 +158,7 @@ class ChatThread {
           requiresLogistAttention ?? this.requiresLogistAttention,
       unreadCount: unreadCount ?? this.unreadCount,
       updatedAt: updatedAt ?? this.updatedAt,
+      participants: participants,
     );
   }
 }

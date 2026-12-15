@@ -8,6 +8,7 @@ import '../../widgets/company_logist_crm_id_card.dart';
 import '../../main.dart' show gpmApi;
 import '../../services/demo_storage.dart';
 import '../../theme/gpm_theme.dart';
+import '../../widgets/quick_start_guide.dart';
 import 'worker_verification_screen.dart';
 
 class LogistProfileScreen extends StatefulWidget {
@@ -178,6 +179,24 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
                 icon: Icons.support_agent,
                 title: 'Кабинет логиста',
                 subtitle: 'Проверьте рабочие контакты и город.',
+              ),
+              const SizedBox(height: 16),
+              QuickStartGuide(
+                steps: [
+                  if (_crmLogistId != null)
+                    'Назначьте заявку на свой CRM ID в TS. Когда заявка '
+                        'появится в GPM, откройте ее в разделе «Заказы».'
+                  else
+                    'В разделе «Заказы» нажмите «Создать», заполните черновик '
+                        'и нажмите «Опубликовать».',
+                  'Обработайте отклики и назначьте исполнителей. '
+                      'Детали работы обсудите в чате заявки.',
+                  if (_crmLogistId != null)
+                    'Паспорт и НПД исполнителей проверяйте в разделе '
+                        '«Проверка документов».',
+                  'После завершения работы оцените каждого назначенного '
+                      'исполнителя и примите работу.',
+                ],
               ),
               const SizedBox(height: 16),
               CompanyLogistCrmIdCard(crmId: _crmLogistId),
