@@ -189,6 +189,23 @@ class CompanyLogistIdTests(unittest.TestCase):
         payload.update(source_system="workstaff", source_instance=api.CRM_SYNC_INSTANCE, logist_crm_id=code)
         return payload
 
+    def test_company_logist_cannot_create_orders_in_gpm_but_external_logist_and_client_can(self):
+        self.grant(self.logist)
+        external = self.actor("logist", "external-order-author")
+
+        def create_as(actor):
+            request = SimpleNamespace(json=AsyncMock(return_value=sample_payload(source="manual")))
+            with patch.object(api, "authenticated_user", AsyncMock(return_value=actor)):
+                return asyncio.run(api.publish_my_order(request))["order"]
+
+        with self.assertRaises(HTTPException) as caught:
+            create_as(self.logist)
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(api.list_orders(), [])
+        for actor in (external, self.client):
+            with self.subTest(role=actor["role"]):
+                self.assertEqual(create_as(actor)["created_by"], actor["sub"])
+
     def test_id_publication_binds_account_without_changing_phone_or_order_number(self):
         self.grant(self.logist)
         saved = self.publish(self.payload())["order"]

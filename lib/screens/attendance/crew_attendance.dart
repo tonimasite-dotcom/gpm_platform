@@ -261,6 +261,7 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
       final proofs = (data['proofs'] as List? ?? []).whereType<Map>().toList();
       final session = data['session'] as Map?;
       final isLeader = data['is_leader'] == true;
+      final leaderName = data['leader_name']?.toString().trim() ?? '';
       final isLogist = data['role'] == 'logist';
       final paused = data['paused'] == true;
       final solo = data['mode'] == 'solo';
@@ -289,6 +290,11 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
                       : isLeader
                       ? 'Вы — старший бригады'
                       : 'QR исполнителя сканирует старший',
+                ),
+              if (!isLogist && !solo && !isLeader && leaderName.isNotEmpty)
+                Text(
+                  '$leaderName · старший бригады',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               const SizedBox(height: 8),
               for (final person in roster)

@@ -21,7 +21,7 @@ from uuid import UUID, uuid4
 
 import yaml
 
-from app import crm_logist_ids, worker_payouts
+from app import crm_logist_ids, worker_payouts, worker_ratings
 from app import crew_storage, crew_flow, crew_confirmation, crew_routes
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -2482,6 +2482,8 @@ def order_for_user(order: dict[str, Any], user: dict[str, Any]) -> dict[str, Any
         if isinstance(item, dict)
     ]
     visible["assigned_count"] = len(assigned)
+    if role in {"client", "logist"}:
+        visible["unrated_worker_ids"] = sorted(worker_ratings.workers_without_review(order))
     if role == "worker":
         account_id = str(user.get("sub") or "")
         own_application = next(
@@ -2517,6 +2519,10 @@ def order_for_user(order: dict[str, Any], user: dict[str, Any]) -> dict[str, Any
         ):
             visible.pop(field, None)
     elif role == "client":
+        visible["can_rate_workers"] = (
+            order.get("status") == "DONE_PENDING"
+            and worker_ratings.client_can_rate_order(order, user)
+        )
         visible.pop("logist_account_id", None)
         visible.pop("worker_reviews", None)
     return visible
@@ -4030,6 +4036,11 @@ def persist_published_order(
         if actor is not None:
             role = str(actor.get("role") or "")
             account_id = str(actor.get("sub") or "")
+            if role == "logist" and crm_logist_ids.for_account(connection, account_id) is not None:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Логисты Джи Пи Эм создают заявки в CRM",
+                )
             if role in ORDER_NUMBER_ACTOR_ROLES and account_id:
                 order_number = allocate_actor_daily_order_number(connection, account_id, role)
             else:
@@ -4108,6 +4119,14 @@ def patch_order_atomically(
             raise HTTPException(status_code=422, detail="empty order patch")
         current_status = str(order.get("status") or "").upper()
         target_status = str(normalized_patch.get("status") or "").upper()
+        if (
+            target_status == "CONVERTED" and current_status != "CONVERTED"
+            and worker_ratings.workers_without_review({**order, **normalized_patch})
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Поставьте оценки всем назначенным исполнителям перед приемкой работы",
+            )
         closes_recruitment = (
             actor is not None
             and current_status == "PROCESSED"
@@ -6653,7 +6672,7 @@ async def review_my_order_worker(
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     user = await authenticated_user(authorization)
-    require_role(user, "logist")
+    require_role(user, "logist", "client")
     payload = await bounded_json_payload(request, max_bytes=2048)
     if not {"worker_id", "result"} <= set(payload) or set(payload) - {"worker_id", "result", "reason"}:
         raise HTTPException(status_code=422, detail="worker_id and result are required")
@@ -6664,6 +6683,8 @@ async def review_my_order_worker(
         raise HTTPException(status_code=422, detail=str(error)) from error
     reviewed = await asyncio.to_thread(review_order_worker_atomically, order_id, worker_id, result, user, reason=payload.get("reason", ""))
     reviewed["order"] = order_for_user(reviewed["order"], user)
+    if user.get("role") == "client":
+        reviewed["review"] = {"result": reviewed["review"]["result"]}
     return {"success": True, **reviewed}
 
 

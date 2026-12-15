@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import 'demo_storage.dart';
 import '../utils/order_citizenship.dart';
+import '../utils/order_reviews.dart';
 
 class GpmApiService {
   static const sourceManual = 'manual';
@@ -1053,12 +1054,18 @@ class GpmApiService {
       final response = await http
           .post(uri, headers: headers, body: jsonEncode(payload))
           .timeout(_requestTimeout);
-      if (response.statusCode == 401 || response.statusCode == 403) {
+      if (response.statusCode == 401) {
         if (isApiMode) {
           _clearLocalSession();
           onSessionExpired?.call();
         }
         return {'success': false, 'error': 'Сессия истекла. Войдите снова.'};
+      }
+      if (response.statusCode == 403 && isApiMode) {
+        return {
+          'success': false,
+          'error': 'Создание заявки недоступно для этого аккаунта',
+        };
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return {
@@ -2219,6 +2226,12 @@ class GpmApiService {
       }
     }
 
+    if (!isApiMode &&
+        newStatus == 'CONVERTED' &&
+        order['status'] != 'CONVERTED' &&
+        unratedOrderWorkers(order).isNotEmpty) {
+      return false;
+    }
     _demoOrders[index]['status'] = newStatus;
     _saveDemoState();
     return true;

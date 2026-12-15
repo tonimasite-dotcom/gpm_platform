@@ -163,6 +163,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final accept = find.widgetWithText(
+        FilledButton,
+        'Принять выполненную работу',
+      );
+      expect(tester.widget<FilledButton>(accept).onPressed, isNull);
       await tap(tester, find.text('Справился хорошо'));
       await tester.tap(find.text('Сохранить оценку'));
       await tester.pumpAndSettle();
@@ -181,6 +186,8 @@ void main() {
     'client sees assigned worker general score without internal rating actions',
     (tester) async {
       api.order['created_by_role'] = 'client';
+      api.order['logist_account_id'] = 'logist-1';
+      api.order['can_rate_workers'] = false;
       await tester.pumpWidget(
         MaterialApp(
           theme: buildGpmTheme(),
@@ -199,6 +206,41 @@ void main() {
       expect(find.textContaining('Оценок: 1'), findsOneWidget);
       expect(find.text('Исправить оценку'), findsNothing);
       expect(find.text('Оспорить оценку'), findsNothing);
+      expect(find.text('Оценить'), findsNothing);
+      expect(
+        tester.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Принять выполненную работу'),
+        ).onPressed,
+        isNull,
+      );
     },
   );
+
+  testWidgets('client rates an assigned worker before accepting', (tester) async {
+    api.order['created_by_role'] = 'client';
+    api.order['can_rate_workers'] = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildGpmTheme(),
+        home: const ClientOrderDetailsScreen(orderId: 'job-1'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final accept = find.widgetWithText(FilledButton, 'Принять выполненную работу');
+    expect(tester.widget<FilledButton>(accept).onPressed, isNull);
+
+    await tap(tester, find.text('Оценить'));
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Справился хорошо').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Сохранить оценку'));
+    await tester.pumpAndSettle();
+    expect(api.order['status'], 'DONE_PENDING');
+    expect(api.statusCalls, 0);
+
+    await tap(tester, accept);
+    expect(api.order['status'], 'CONVERTED');
+    expect(api.statusCalls, 1);
+  });
 }

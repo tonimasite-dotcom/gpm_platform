@@ -5,10 +5,12 @@ import '../../theme/gpm_theme.dart';
 import '../../utils/order_display.dart';
 import '../../utils/order_date_filter.dart';
 import '../../utils/order_citizenship.dart';
+import '../../utils/order_reviews.dart';
 import '../../widgets/worker_rating.dart';
 import '../../widgets/rating_action_dialog.dart';
 import '../ratings/worker_rating_screen.dart';
 import '../../widgets/adaptive_buttons.dart';
+import '../../widgets/order_address_link.dart';
 import '../attendance/order_attendance.dart';
 import 'worker_profile_review_screen.dart';
 import '../client/client_create_order_screen.dart';
@@ -25,11 +27,19 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
   String _selectedFilter = 'Все';
   DateTimeRange? _publicationRange;
   late Future<List<Map<String, dynamic>>> _ordersFuture;
+  late Future<bool> _createOrderAccess;
 
   @override
   void initState() {
     super.initState();
     _ordersFuture = _loadOrders();
+    _createOrderAccess = _loadCreateOrderAccess();
+  }
+
+  Future<bool> _loadCreateOrderAccess() async {
+    if (!gpmApi.isApiMode) return true;
+    final profile = await gpmApi.getMyProfile();
+    return profile['is_gpm_company_logist'] != true;
   }
 
   Future<List<Map<String, dynamic>>> _loadOrders() async {
@@ -77,7 +87,7 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
       ),
     );
 
-    if (created == true) {
+    if (mounted && created == true) {
       _refresh();
     }
   }
@@ -139,12 +149,7 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
         if (!{'DONE_PENDING', 'CONVERTED'}.contains(order['status'])) {
           return false;
         }
-        final assigned = (order['assigned_worker_ids'] as List? ?? const [])
-            .map((id) => id.toString());
-        final reviews = order['worker_reviews'] is Map
-            ? Map<String, dynamic>.from(order['worker_reviews'] as Map)
-            : <String, dynamic>{};
-        return assigned.any((id) => !reviews.containsKey(id));
+        return unratedOrderWorkers(order).isNotEmpty;
       }).toList();
     }
     if (_selectedFilter == 'Оспоренные') {
@@ -169,21 +174,29 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: FilledButton(
-                  onPressed: _openCreateOrder,
-                  child: const GpmButtonContent(
-                    icon: Icon(Icons.add),
-                    label: Text('Создать'),
-                  ),
+        FutureBuilder<bool>(
+          future: _createOrderAccess,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return TextButton(
+                onPressed: () => setState(() {
+                  _createOrderAccess = _loadCreateOrderAccess();
+                }),
+                child: const Text('Проверить доступ к созданию заявки'),
+              );
+            }
+            if (snapshot.data != true) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: FilledButton(
+                onPressed: _openCreateOrder,
+                child: const GpmButtonContent(
+                  icon: Icon(Icons.add),
+                  label: Text('Создать'),
                 ),
               ),
-            ],
-          ),
+            );
+          },
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -483,7 +496,7 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
                       ),
                     ),
                   ),
-                Text(order['address'] ?? ''),
+                OrderAddressLink(order: order),
                 const SizedBox(height: 2),
                 Text('🗓 ${formatOrderSchedule(order['scheduled_at'])}'),
                 const SizedBox(height: 2),
@@ -751,8 +764,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
         title: const Text('Принять выполненную работу?'),
         content: const SingleChildScrollView(
           child: Text(
-            'Заявка будет завершена, а начисления станут доступными. '
-            'Оценки можно выставить позже; они не меняют деньги.',
+            'Заявка будет завершена, а начисления по ней станут доступными.',
           ),
         ),
         actions: [
@@ -775,7 +787,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
           'CONVERTED',
         ),
       },
-      'Работа принята. Оценки можно выставить отдельно.',
+      'Работа принята',
     );
   }
 
@@ -861,6 +873,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
   Widget build(BuildContext context) {
     final status = orderStatusText(order['status']);
     final color = orderStatusColor(order['status']);
+    final hasPendingRatings = unratedOrderWorkers(order).isNotEmpty;
     final isExternalOrder = gpmApi.isExternalOrder(order);
     final orderNumber =
         order['published_copy_id'] ?? order['external_order_id'] ?? order['id'];
@@ -906,7 +919,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
             ),
             _OrderFact(label: 'Режим работы', value: _workModeText(order)),
             _OrderFact(label: 'Метро', value: order['metro']),
-            _OrderFact(label: 'Адрес', value: order['address']),
+            OrderAddressLink(order: order, prefix: 'Адрес: '),
             _OrderFact(
               label: 'Стоимость для физлиц',
               value: _priceText(order['individual_price']),
@@ -1050,20 +1063,6 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
                 );
               },
             ),
-            if (order['status'] == 'DONE_PENDING') ...[
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _isUpdating ? null : _finishOrder,
-                  child: const Text('Принять выполненную работу'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Завершение заявки и начисления не зависят от оценки.',
-              ),
-            ],
             if (order['status'] == 'DONE_PENDING' ||
                 order['status'] == 'CONVERTED' ||
                 (order['worker_reviews'] is Map &&
@@ -1137,6 +1136,22 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
                 },
               ),
               const WorkerRatingRules(),
+            ],
+            if (order['status'] == 'DONE_PENDING') ...[
+              const SizedBox(height: 24),
+              if (hasPendingRatings) ...[
+                const Text('Поставьте оценки всем исполнителям перед приемкой.'),
+                const SizedBox(height: 8),
+              ],
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: _isUpdating || hasPendingRatings
+                      ? null
+                      : _finishOrder,
+                  child: const Text('Принять выполненную работу'),
+                ),
+              ),
             ],
           ],
         ),
@@ -1253,7 +1268,7 @@ class _ApplicationCard extends StatelessWidget {
                 _StatusPill(
                   text: worker['employment_type'] == 'state'
                       ? 'Штатный'
-                      : 'Подрядчик',
+                      : 'Наемник',
                   color: worker['employment_type'] == 'state'
                       ? Colors.purple
                       : Colors.blue,

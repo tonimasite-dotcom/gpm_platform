@@ -1,4 +1,4 @@
-"""Worker ratings: versioned reviews independent of order completion and money."""
+"""Versioned worker reviews and the rating requirement for accepting work."""
 from copy import deepcopy
 import json
 from typing import Any
@@ -114,16 +114,51 @@ def _save(connection: Any, order: dict, worker_id: str, review: dict,
         connection.commit()
 
 
+def client_can_rate_order(order: dict, user: dict) -> bool:
+    return (
+        user.get("role") == "client"
+        and order.get("created_by") == user.get("sub")
+        and not order.get("logist_account_id")
+        and not _api().normalized_phone_identity(order.get("logist_phone"))
+        and order.get("created_by_role") != "logist"
+    )
+
+
+def workers_without_review(order: dict) -> set[str]:
+    assigned = {str(worker_id) for worker_id in order.get("assigned_worker_ids") or []}
+    reviews = order.get("worker_reviews")
+    if not isinstance(reviews, dict):
+        return assigned
+    rated = {
+        str(worker_id) for worker_id, review in reviews.items()
+        if isinstance(review, dict)
+        and isinstance(review.get("result"), str)
+        and review["result"] in _api().WORKER_RESULT_DELTAS
+    }
+    return assigned - rated
+
+
 def submit_review(order_id: str, worker_id: str, result: str,
                   user: dict, *, reason: str = "") -> dict:
     api = _api()
-    api.require_role(user, "logist")
+    api.require_role(user, "logist", "client")
     if result not in api.WORKER_RESULT_DELTAS:
         raise HTTPException(status_code=422, detail="Неизвестная оценка")
-    profile = api.get_account_profile(user)
+    is_logist = user.get("role") == "logist"
+    profile = api.get_account_profile(user) if is_logist else {}
     with api.db_connection() as connection:
         _begin(connection)
-        order = _owned_order(connection, order_id, user, profile)
+        if is_logist:
+            order = _owned_order(connection, order_id, user, profile)
+        else:
+            order = api.read_order_in_connection(connection, order_id, for_update=True)
+            if order is None:
+                raise HTTPException(status_code=404, detail="Заявка не найдена")
+            if not client_can_rate_order(order, user):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Вы можете оценивать исполнителей своей заявки без назначенного логиста",
+                )
         if worker_id not in [str(item) for item in order.get("assigned_worker_ids") or []]:
             raise HTTPException(status_code=403, detail="Исполнитель не назначен на заявку")
         existing = (order.get("worker_reviews") or {}).get(worker_id)
@@ -131,8 +166,13 @@ def submit_review(order_id: str, worker_id: str, result: str,
             if existing.get("result") != result:
                 raise HTTPException(status_code=409, detail="Оценка уже сохранена. Используйте исправление с причиной")
             return {"order": order, "review": existing, "already_recorded": True}
-        if order.get("status") not in {"DONE_PENDING", "CONVERTED"}:
-            raise HTTPException(status_code=409, detail="Оценка доступна после выполнения заявки; отмененные заявки не оцениваются")
+        allowed_statuses = {"DONE_PENDING", "CONVERTED"} if is_logist else {"DONE_PENDING"}
+        if order.get("status") not in allowed_statuses:
+            detail = (
+                "Оценка доступна после выполнения заявки"
+                if is_logist else "Оценка доступна после выполнения заявки, перед приемкой"
+            )
+            raise HTTPException(status_code=409, detail=detail)
         reason = _text(reason, required=result in {"good", "fail"})
         review = {
             "result": result, "rating_delta": api.WORKER_RESULT_DELTAS[result],

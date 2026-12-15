@@ -304,13 +304,18 @@ def state(order_id, user):
             return {"enabled": False}
         s.expire_unconfirmed(connection, str(order["id"]))
         role = user.get("role")
-        is_leader = role == "worker" and s.actor(user) == s.leader(order)
-        workers = s.assigned(order) if role != "worker" or is_leader else [s.actor(user)]
+        assigned = s.assigned(order)
+        leader_id = s.leader(order)
+        is_leader = role == "worker" and s.actor(user) == leader_id
+        workers = assigned if role != "worker" or is_leader else [s.actor(user)]
+        leader_name = None
+        if role == "worker" and not is_leader and leader_id in assigned:
+            leader_name = s.api()._worker_name_in_connection(connection, leader_id)
         roster = []
         for worker_id in workers:
             row = s.api()._read_attendance_in_connection(connection, str(order["id"]), worker_id) or {}
             roster.append({"worker_account_id": worker_id, "worker_name": s.api()._worker_name_in_connection(connection, worker_id),
-                           "is_leader": worker_id == s.leader(order), "check_in_at": row.get("check_in_at"),
+                           "is_leader": worker_id == leader_id, "check_in_at": row.get("check_in_at"),
                            "check_out_at": row.get("check_out_at"), "duration_minutes": row.get("duration_minutes")})
         proofs = s.query(connection, f"""SELECT * FROM {s.MEMBERS}
             WHERE order_id=? AND status IN ('issued','collected','awaiting_confirmation','pending_review','rejected')
@@ -320,8 +325,8 @@ def state(order_id, user):
             AND status IN ('collecting','awaiting_confirmation') ORDER BY created_at DESC LIMIT 1""",
             (str(order["id"]), s.actor(user))) if is_leader else None
         return {"enabled": True, "setup_required": not s.protected(order), "paused": not s.enabled() or bool(order.get("crew_leader_sync_blocked")), "role": role, "is_leader": is_leader,
-                "mode": "solo" if len(s.assigned(order)) == 1 else "crew", "leader_account_id": s.leader(order),
-                "leader_in_crm": order.get("source_instance") == s.api().CRM_SYNC_INSTANCE,
+                "mode": "solo" if len(assigned) == 1 else "crew", "leader_account_id": leader_id,
+                "leader_name": leader_name, "leader_in_crm": order.get("source_instance") == s.api().CRM_SYNC_INSTANCE,
                 "roster": roster, "proofs": [proof_view(connection, p, private=role=="logist") for p in visible] if role!="client" else [],
                 "session": session_view(connection, session, user) if session else None,
                 "leader_sync_managed": bool(order.get("crew_leader_sync_managed")),
