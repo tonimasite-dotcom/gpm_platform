@@ -11,6 +11,7 @@ import 'package:gpm_platform/screens/worker/worker_referral_promo.dart';
 import 'package:gpm_platform/theme/gpm_theme.dart';
 import 'package:gpm_platform/widgets/gpm_logo.dart';
 import 'package:gpm_platform/widgets/adaptive_buttons.dart';
+import 'context_help_capture.dart';
 import 'support/load_test_fonts.dart';
 import 'chat_threads_screen_test.dart' show ThreadsService;
 
@@ -72,6 +73,7 @@ Future<void> captureGold(
 
 void main() {
   setUpAll(loadMobileTestFonts);
+  registerContextHelpScreenshots(captureGold);
   for (final audience in GpmAudience.values) {
     test(
       'enabled controls and selected text remain readable for ${audience.name}',
