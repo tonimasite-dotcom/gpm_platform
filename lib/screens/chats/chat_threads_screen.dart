@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../../main.dart' show gpmApi, chatService;
 import '../../models/chat_models.dart';
 import '../../services/gpm_api_service.dart';
+import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
+import '../../widgets/context_help.dart';
 import 'chat_conversation_screen.dart';
 
 class ChatThreadsScreen extends StatefulWidget {
@@ -102,6 +104,10 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
               : _matches(t, _filter),
         )
         .toList();
+    final heading = Text(
+      'Чаты',
+      style: Theme.of(context).textTheme.headlineSmall,
+    );
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1120),
@@ -112,7 +118,11 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(14, 20, 14, 24),
             children: [
-              Text('Чаты', style: Theme.of(context).textTheme.headlineSmall),
+              if (widget.role == ChatRole.worker ||
+                  widget.role == ChatRole.logist)
+                HelpLabel(label: heading, topic: HelpTopics.chats)
+              else
+                heading,
               const SizedBox(height: 14),
               TextField(
                 controller: _search,

@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gpm_platform/help/help_topics.dart';
 import 'package:gpm_platform/main.dart' as app;
 import 'package:gpm_platform/services/gpm_api_service.dart';
 import 'package:gpm_platform/screens/attendance/crew_attendance.dart';
 import 'package:gpm_platform/theme/gpm_theme.dart';
+import 'package:gpm_platform/widgets/context_help.dart';
 import 'support/load_test_fonts.dart';
 
 class CrewFakeApi extends GpmApiService {
@@ -135,6 +137,27 @@ Future<void> capture(WidgetTester tester, GlobalKey key, String name) async {
 void main() {
   setUpAll(loadMobileTestFonts);
   setUp(() => dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n'));
+  testWidgets('attendance help follows the role and QR mode', (tester) async {
+    final cases = [
+      (fixture(logist: true), HelpTopics.logistAttendance),
+      (fixture(), HelpTopics.crewLeader),
+      (fixture(leader: false), HelpTopics.crewMember),
+      ({...fixture(), 'mode': 'solo'}, HelpTopics.soloAttendance),
+    ];
+    for (final (data, topic) in cases) {
+      app.gpmApi = CrewFakeApi(data);
+      await tester.pumpWidget(
+        host(const CrewAttendanceGate(orderId: 'test', child: Text('legacy'))),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ContextHelpButton>(find.byType(ContextHelpButton)).topic,
+        topic,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
   testWidgets('disabled feature preserves the existing attendance interface', (
     tester,
   ) async {

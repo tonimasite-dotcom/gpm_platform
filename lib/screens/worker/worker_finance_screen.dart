@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../main.dart' show gpmApi;
 import '../../services/gpm_api_service.dart';
+import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
+import '../../widgets/context_help.dart';
 
 class WorkerFinanceScreen extends StatefulWidget {
   const WorkerFinanceScreen({super.key});
@@ -108,12 +110,15 @@ class _WorkerFinanceScreenState extends State<WorkerFinanceScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Доступно к выводу',
-                      style: TextStyle(
-                        color: GpmColors.graphite,
-                        fontWeight: FontWeight.w600,
+                    const HelpLabel(
+                      label: Text(
+                        'Доступно к выводу',
+                        style: TextStyle(
+                          color: GpmColors.graphite,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
+                      topic: HelpTopics.workerFinance,
                     ),
                     const SizedBox(height: 10),
                     Container(

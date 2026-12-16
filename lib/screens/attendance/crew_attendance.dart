@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../main.dart' show gpmApi;
+import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
+import '../../widgets/context_help.dart';
 import '../../widgets/adaptive_buttons.dart';
 import 'attendance_location.dart';
 import 'order_attendance.dart' show AttendanceScannerScreen;
@@ -265,6 +267,12 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
       final isLogist = data['role'] == 'logist';
       final paused = data['paused'] == true;
       final solo = data['mode'] == 'solo';
+      final help = switch ((isLogist, solo, isLeader)) {
+        (true, _, _) => HelpTopics.logistAttendance,
+        (_, true, _) => HelpTopics.soloAttendance,
+        (_, _, true) => HelpTopics.crewLeader,
+        _ => HelpTopics.crewMember,
+      };
       return Card(
         key: const Key('crew_attendance_panel'),
         margin: EdgeInsets.zero,
@@ -273,9 +281,12 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Учет рабочего времени',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              HelpLabel(
+                label: const Text(
+                  'Учет рабочего времени',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+                topic: help,
               ),
               const SizedBox(height: 8),
               if (_busy) const LinearProgressIndicator(),

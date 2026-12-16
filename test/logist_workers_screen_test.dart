@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gpm_platform/help/help_topics.dart';
 import 'package:gpm_platform/main.dart' as app;
 import 'package:gpm_platform/screens/logist/logist_home_screen.dart';
 import 'package:gpm_platform/screens/logist/logist_orders_screen.dart';
 import 'package:gpm_platform/screens/logist/logist_profile_screen.dart';
 import 'package:gpm_platform/screens/logist/logist_workers_screen.dart';
 import 'package:gpm_platform/services/gpm_api_service.dart';
+import 'package:gpm_platform/widgets/context_help.dart';
 
 Map<String, dynamic> _worker(String id, String name) => {
   'id': id,
@@ -156,6 +158,18 @@ void main() {
         find.widgetWithText(FilledButton, 'Создать'),
         companyLogist ? findsNothing : findsOneWidget,
       );
+      final topic = companyLogist
+          ? HelpTopics.companyOrders
+          : HelpTopics.appOrders;
+      final help = find.byWidgetPredicate(
+        (widget) => widget is ContextHelpButton && widget.topic == topic,
+      );
+      expect(help, findsOneWidget);
+      await tester.tap(help);
+      await tester.pumpAndSettle();
+      expect(find.text(topic.title), findsOneWidget);
+      await tester.tap(find.text('Понятно'));
+      await tester.pumpAndSettle();
     }
   });
 

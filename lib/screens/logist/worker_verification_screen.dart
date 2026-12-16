@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../main.dart' show gpmApi;
+import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
+import '../../widgets/context_help.dart';
 import '../../widgets/adaptive_buttons.dart';
 
 class WorkerVerificationScreen extends StatefulWidget {
@@ -152,7 +154,10 @@ class _WorkerVerificationScreenState extends State<WorkerVerificationScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Проверка документов')),
+    appBar: AppBar(
+      title: const Text('Проверка документов'),
+      actions: const [ContextHelpButton(topic: HelpTopics.verificationQueue)],
+    ),
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [

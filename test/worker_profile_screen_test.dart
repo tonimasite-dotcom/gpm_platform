@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gpm_platform/help/help_topics.dart';
 import 'package:gpm_platform/main.dart' as app;
 import 'package:gpm_platform/screens/worker/worker_profile_screen.dart';
 import 'package:gpm_platform/services/gpm_api_service.dart';
 import 'package:gpm_platform/theme/gpm_theme.dart';
+import 'package:gpm_platform/widgets/context_help.dart';
 
 void main() {
   testWidgets('worker profile exposes editable data and moderation actions', (
@@ -40,5 +42,15 @@ void main() {
     expect(find.textContaining('основного разворота паспорта'), findsWidgets);
     expect(find.textContaining('самозанятости (НПД)'), findsOneWidget);
     expect(find.textContaining('чат заявки'), findsOneWidget);
+
+    final passportHelp = find.byWidgetPredicate(
+      (widget) =>
+          widget is ContextHelpButton && widget.topic == HelpTopics.passport,
+    );
+    await tester.ensureVisible(passportHelp);
+    await tester.pumpAndSettle();
+    await tester.tap(passportHelp);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('основного разворота целиком'), findsOneWidget);
   });
 }
