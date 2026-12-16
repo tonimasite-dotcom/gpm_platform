@@ -74,6 +74,7 @@ Future<void> captureGold(
 void main() {
   setUpAll(loadMobileTestFonts);
   registerContextHelpScreenshots(captureGold);
+  registerOrderDetailHelpScreenshots(captureGold);
   for (final audience in GpmAudience.values) {
     test(
       'enabled controls and selected text remain readable for ${audience.name}',
