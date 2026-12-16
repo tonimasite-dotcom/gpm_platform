@@ -61,12 +61,15 @@ void main() {
 
   testWidgets('keyboard focus opens and dismisses the help', (tester) async {
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
-    await tester.pumpWidget(_host());
-    expect(
-      find.bySemanticsLabel('Справка. Проверка паспорта'),
-      findsOneWidget,
-    );
+    try {
+      await tester.pumpWidget(_host());
+      expect(
+        find.bySemanticsLabel('Справка. Проверка паспорта'),
+        findsOneWidget,
+      );
+    } finally {
+      semantics.dispose();
+    }
 
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
