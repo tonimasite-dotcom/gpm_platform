@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../main.dart' show gpmApi;
 import '../../services/gpm_api_service.dart';
+import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
+import '../../widgets/context_help.dart';
 import '../../utils/order_display.dart';
 import '../../utils/order_date_filter.dart';
 import '../../utils/order_citizenship.dart';
@@ -122,21 +124,25 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final day in WorkerOrderDay.values)
-                    ChoiceChip(
-                      label: Text(day.label),
-                      selected: _dayFilter == day,
-                      showCheckmark: false,
-                      onSelected: (_) => setState(() => _dayFilter = day),
-                    ),
-                ],
-              ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final day in WorkerOrderDay.values)
+                        ChoiceChip(
+                          label: Text(day.label),
+                          selected: _dayFilter == day,
+                          showCheckmark: false,
+                          onSelected: (_) => setState(() => _dayFilter = day),
+                        ),
+                    ],
+                  ),
+                ),
+                const ContextHelpButton(topic: HelpTopics.workerOrders),
+              ],
             ),
           ),
           const TabBar(

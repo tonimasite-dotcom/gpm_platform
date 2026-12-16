@@ -6,7 +6,9 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../main.dart' show gpmApi;
 import '../../services/gpm_api_service.dart';
+import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
+import '../../widgets/context_help.dart';
 import '../../utils/date_time_input_formatters.dart';
 import '../../widgets/quick_start_guide.dart';
 import '../../widgets/worker_rating.dart';
@@ -326,11 +328,15 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                         'В разделе «Заявки» откройте подходящую заявку и нажмите '
                             '«Откликнуться на заказ». После назначения откройте '
                             'чат заявки, чтобы связаться с ее участниками.',
+                        'В назначенной заявке откройте «Учет рабочего времени». '
+                            'Отметьте приход и уход способом, который показан у заявки. '
+                            'После приемки проверьте начисление в «Финансах».',
                       ],
                     ),
                     const SizedBox(height: 16),
                     _Section(
                       title: 'Основные данные',
+                      help: HelpTopics.workerProfile,
                       child: Column(
                         children: [
                           _AdaptiveRow(
@@ -550,6 +556,7 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                         children: [
                           _VerificationCard(
                             title: 'Паспортные данные',
+                            help: HelpTopics.passport,
                             description:
                                 'Приложите фото основного разворота. '
                                 'Результат проверки появится здесь.',
@@ -567,6 +574,7 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                           const SizedBox(height: 12),
                           _VerificationCard(
                             title: 'Самозанятость / НПД',
+                            help: HelpTopics.selfEmployment,
                             description:
                                 'Отправьте ИНН на проверку. '
                                 'Здесь появится статус самозанятости.',
@@ -729,11 +737,14 @@ class _ProfileHeader extends StatelessWidget {
 class _Section extends StatelessWidget {
   final String title;
   final Widget child;
+  final HelpTopic? help;
 
-  const _Section({required this.title, required this.child});
+  const _Section({required this.title, required this.child, this.help});
 
   @override
   Widget build(BuildContext context) {
+    final topic = help;
+    final heading = Text(title, style: Theme.of(context).textTheme.titleMedium);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -744,7 +755,10 @@ class _Section extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          if (topic == null)
+            heading
+          else
+            HelpLabel(label: heading, topic: topic),
           const SizedBox(height: 12),
           child,
         ],
@@ -822,6 +836,7 @@ class _YesNoField extends StatelessWidget {
 
 class _VerificationCard extends StatelessWidget {
   final String title;
+  final HelpTopic help;
   final String description;
   final String status;
   final String rejectionReason;
@@ -830,6 +845,7 @@ class _VerificationCard extends StatelessWidget {
 
   const _VerificationCard({
     required this.title,
+    required this.help,
     required this.description,
     required this.status,
     required this.rejectionReason,
@@ -862,7 +878,7 @@ class _VerificationCard extends StatelessWidget {
           LayoutBuilder(
             builder: (context, constraints) {
               final stacked =
-                  constraints.maxWidth < 260 ||
+                  constraints.maxWidth < 320 ||
                   MediaQuery.textScalerOf(context).scale(14) > 18;
               final heading = Row(
                 children: [
@@ -881,6 +897,7 @@ class _VerificationCard extends StatelessWidget {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
+                  ContextHelpButton(topic: help),
                 ],
               );
               final statusLabel = Text(

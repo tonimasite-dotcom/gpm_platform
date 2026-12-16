@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../main.dart' show gpmApi;
+import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
+import '../../widgets/context_help.dart';
 import '../../utils/order_display.dart';
 import '../../utils/order_date_filter.dart';
 import '../../utils/order_citizenship.dart';
@@ -279,6 +281,17 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
                   onPressed: () => setState(() => _publicationRange = null),
                   child: const Text('Сбросить даты'),
                 ),
+              FutureBuilder<bool>(
+                future: _createOrderAccess,
+                builder: (context, snapshot) {
+                  if (!snapshot.hasData) return const SizedBox.shrink();
+                  return ContextHelpButton(
+                    topic: snapshot.data == true
+                        ? HelpTopics.appOrders
+                        : HelpTopics.companyOrders,
+                  );
+                },
+              ),
             ],
           ),
         ),
@@ -1029,9 +1042,12 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
             const SizedBox(height: 8),
             Text(order['description'] ?? 'Нет описания'),
             const SizedBox(height: 24),
-            const Text(
-              'Отклики исполнителей',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            const HelpLabel(
+              label: Text(
+                'Отклики исполнителей',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              topic: HelpTopics.recruitment,
             ),
             const SizedBox(height: 8),
             FutureBuilder<List<Map<String, dynamic>>>(
@@ -1077,9 +1093,12 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
                 (order['worker_reviews'] is Map &&
                     (order['worker_reviews'] as Map).isNotEmpty)) ...[
               const SizedBox(height: 24),
-              const Text(
-                'Оценка исполнителей',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              const HelpLabel(
+                label: Text(
+                  'Оценка исполнителей',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                topic: HelpTopics.acceptance,
               ),
               const SizedBox(height: 8),
               FutureBuilder<List<Map<String, dynamic>>>(

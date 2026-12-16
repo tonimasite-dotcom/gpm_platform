@@ -8,7 +8,9 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../main.dart' show gpmApi;
+import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
+import '../../widgets/context_help.dart';
 import 'crew_attendance.dart';
 
 String? attendanceTokenFromQr(String rawValue) {
@@ -388,9 +390,12 @@ class _WorkerAttendancePanelState extends State<WorkerAttendancePanel> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Учет рабочего времени',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                  const HelpLabel(
+                    label: Text(
+                      'Учет рабочего времени',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                    ),
+                    topic: HelpTopics.workerAttendance,
                   ),
                   const SizedBox(height: 8),
                   if (snapshot.connectionState == ConnectionState.waiting)
