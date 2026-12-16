@@ -230,7 +230,19 @@ class _OrderHelpScreenshotApi extends _HelpScreenshotApi {
 
   @override
   Future<Map<String, dynamic>> getOrderAttendance(String orderId) async => {
-    'attendance': <Map<String, dynamic>>[],
+    'attendance': [
+      {
+        'worker_id': 'worker',
+        'worker_name': 'Учебный исполнитель',
+        'status': scene == _OrderHelpScene.acceptance
+            ? 'completed'
+            : 'not_started',
+        if (scene == _OrderHelpScene.acceptance) ...{
+          'check_in_at': '2026-12-16T09:00:00',
+          'check_out_at': '2026-12-16T13:00:00',
+        },
+      },
+    ],
   };
 
   @override
