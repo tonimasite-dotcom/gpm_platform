@@ -6,6 +6,7 @@ import '../../main.dart' show gpmApi;
 import '../../theme/gpm_theme.dart';
 import '../../utils/date_time_input_formatters.dart';
 import '../../utils/order_citizenship.dart';
+import '../../utils/order_schedule_validation.dart';
 
 class OrderDraftEditScreen extends StatefulWidget {
   final Map<String, dynamic> order;
@@ -169,13 +170,8 @@ class _OrderDraftEditScreenState extends State<OrderDraftEditScreen> {
   String? _dateTimeValidator(String? _) {
     final scheduledAt = _scheduledAt();
     if (scheduledAt == null) return 'Формат: ДД.ММ.ГГГГ и ЧЧ:ММ';
-    final now = DateTime.now();
-    if (widget.order['status'] == 'NEW' &&
-        scheduledAt.isBefore(now.add(const Duration(minutes: 30)))) {
-      return 'Минимум через 30 минут';
-    }
-    if (scheduledAt.isAfter(now.add(const Duration(days: 366)))) {
-      return 'Не более чем на год вперед';
+    if (widget.order['status'] == 'NEW') {
+      return validateOrderStart(scheduledAt);
     }
     return null;
   }

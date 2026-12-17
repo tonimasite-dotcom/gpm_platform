@@ -2221,6 +2221,14 @@ def require_performer_rate(order: dict[str, Any]) -> None:
         raise ValueError("Укажите положительную ставку исполнителя за час или смену")
 
 
+def _validate_app_order_start(scheduled_at: datetime) -> None:
+    now = datetime.now(timezone.utc)
+    if scheduled_at <= now:
+        raise ValueError("Дата и время уже прошли. Укажите новые.")
+    if scheduled_at - now < timedelta(hours=1):
+        raise ValueError("Выберите время не раньше чем через час.")
+
+
 def normalize_external_order(
     payload: dict[str, Any],
     *,
@@ -2299,13 +2307,7 @@ def normalize_external_order(
             raise ValueError("scheduled date must be ISO 8601") from error
         if parsed_schedule.tzinfo is None:
             raise ValueError("scheduled date must include a timezone")
-        seconds_until_start = (
-            parsed_schedule.astimezone(timezone.utc) - datetime.now(timezone.utc)
-        ).total_seconds()
-        if seconds_until_start < 30 * 60:
-            raise ValueError("scheduled date must be at least 30 minutes ahead")
-        if seconds_until_start > 366 * 24 * 60 * 60:
-            raise ValueError("scheduled date must be within one year")
+        _validate_app_order_start(parsed_schedule)
     workers_count = bounded_integer(
         loaders.get("loader_count"),
         "order_data.loaders.loader_count",
@@ -3779,14 +3781,16 @@ def validate_order_patch(
             )
             if parsed_schedule.tzinfo is None:
                 raise ValueError("scheduled_at must include a timezone")
-            seconds_until_start = (
-                parsed_schedule.astimezone(timezone.utc)
-                - datetime.now(timezone.utc)
-            ).total_seconds()
-            if current_status == "NEW" and seconds_until_start < 30 * 60:
-                raise ValueError("scheduled_at must be at least 30 minutes ahead")
-            if seconds_until_start > 366 * 24 * 60 * 60:
-                raise ValueError("scheduled_at must be within one year")
+            if integration:
+                seconds_until_start = (
+                    parsed_schedule.astimezone(timezone.utc) - datetime.now(timezone.utc)
+                ).total_seconds()
+                if current_status == "NEW" and seconds_until_start < 30 * 60:
+                    raise ValueError("scheduled_at must be at least 30 minutes ahead")
+                if seconds_until_start > 366 * 24 * 60 * 60:
+                    raise ValueError("scheduled_at must be within one year")
+            elif current_status == "NEW":
+                _validate_app_order_start(parsed_schedule)
             normalized["scheduled_at"] = scheduled_at
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error

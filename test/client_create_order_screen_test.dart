@@ -14,6 +14,51 @@ class _RoleApi extends GpmApiService {
 }
 
 void main() {
+  testWidgets('order form distinguishes past and too-soon start times', (
+    tester,
+  ) async {
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
+    app.gpmApi = _RoleApi('logist');
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: ClientCreateOrderScreen())),
+    );
+    await tester.pumpAndSettle();
+
+    final date = tester.widget<TextFormField>(
+      find.widgetWithText(TextFormField, 'Дата'),
+    );
+    final time = tester.widget<TextFormField>(
+      find.widgetWithText(TextFormField, 'Время'),
+    );
+    final form = tester.state<FormState>(find.byType(Form));
+
+    String twoDigits(int value) => value.toString().padLeft(2, '0');
+
+    Future<void> validateStart(DateTime start) async {
+      date.controller!.text =
+          '${twoDigits(start.day)}.${twoDigits(start.month)}.${start.year}';
+      time.controller!.text =
+          '${twoDigits(start.hour)}:${twoDigits(start.minute)}';
+      form.validate();
+      await tester.pump();
+    }
+
+    expect(find.textContaining('Начало не раньше чем через 1 час.'), findsOneWidget);
+    final now = DateTime.now();
+    await validateStart(now.subtract(const Duration(days: 1)));
+    expect(find.text('Дата и время уже прошли. Укажите новые.'), findsOneWidget);
+
+    await validateStart(now.add(const Duration(minutes: 30)));
+    expect(find.text('Дата и время уже прошли. Укажите новые.'), findsNothing);
+    expect(find.text('Выберите время не раньше чем через час.'), findsOneWidget);
+
+    await validateStart(now.add(const Duration(days: 400)));
+    final timeState = tester.state<FormFieldState<String>>(
+      find.widgetWithText(TextFormField, 'Время'),
+    );
+    expect(timeState.hasError, isFalse);
+  });
+
   testWidgets('payment mode switches the rate field and validates shift rate', (
     tester,
   ) async {
