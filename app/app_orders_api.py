@@ -5502,10 +5502,12 @@ def decide_worker_assignment_atomically(order_id, user, revision, accepted):
         confirmation = application.get(assignment_confirmation.FIELD) or {}
         if confirmation.get("revision") != revision:
             raise HTTPException(409, "Назначение изменилось. Откройте заявку снова")
+        is_assigned = account_id in crew_storage.assigned(order)
         if assignment_confirmation.public_status(application) == decision:
-            return order_for_user(order, user)
-        if (account_id not in crew_storage.assigned(order)
-                or assignment_confirmation.pending(order, account_id) is None):
+            if is_assigned and order.get("status") in assignment_confirmation.ACTIVE:
+                return order_for_user(order, user)
+            return None
+        if not is_assigned or assignment_confirmation.pending(order, account_id) is None:
             raise HTTPException(409, "Назначение уже не ждет ответа")
         if accepted:
             order_changes.require_review(order, account_id)
