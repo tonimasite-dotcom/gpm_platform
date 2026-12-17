@@ -448,6 +448,10 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                               application['worker_name']?.toString() ??
                                   'Исполнитель',
                             ),
+                            if (application['assignment_confirmation_status'] == 'PENDING')
+                              const Text('Ждет подтверждения выхода'),
+                            if (application['assignment_confirmation_status'] == 'CONFIRMED')
+                              const Text('Выход подтвержден'),
                             const SizedBox(height: 4),
                             WorkerVerificationBadges(worker: worker),
                             WorkerPublicRating(worker: worker),

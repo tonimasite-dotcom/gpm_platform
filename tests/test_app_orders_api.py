@@ -627,6 +627,60 @@ class ActiveApiTests(unittest.TestCase):
                 "APPROVED",
             )
 
+    def test_assigned_worker_can_confirm_or_free_the_slot(self) -> None:
+        worker = {"sub": "worker-1", "role": "worker"}
+        other = {"sub": "worker-2", "role": "worker"}
+        logist = {"sub": "logist-1", "role": "logist"}
+        with tempfile.TemporaryDirectory() as temp_dir, patch.dict(os.environ, {
+            "GPM_APP_SQLITE_DB_FILE": os.path.join(temp_dir, "orders.sqlite3"),
+            "GPM_APP_DATABASE_URL": "",
+            "DATABASE_URL": "",
+        }):
+            order = api.normalize_external_order(sample_payload())
+            order.update(
+                logist_account_id=logist["sub"], status="PROCESSED", workers_count=1,
+                applications=[{"id": "test-application", "worker_id": worker["sub"], "status": "PENDING"}],
+            )
+            api.save_order(order)
+            order_id = order["id"]
+            approved = api.decide_order_application_atomically(order_id, "test-application", "APPROVED", logist)
+            self.assertEqual(api.order_application_view(approved)["assignment_confirmation_status"], "PENDING")
+            saved = api.get_order(order_id)
+            self.assertEqual(saved["status"], "IN_PROCESS")
+            own = api.order_for_user(saved, worker)
+            revision = own["worker_assignment_confirmation"]["revision"]
+            self.assertNotIn("worker_assignment_confirmation", api.order_for_user(saved, other))
+            self.assertNotIn(revision, json.dumps(api.order_for_user(saved, logist)))
+            with self.assertRaises(HTTPException) as stale:
+                api.decide_worker_assignment_atomically(order_id, worker, "old", True)
+            self.assertEqual(stale.exception.status_code, 409)
+            with self.assertRaises(HTTPException) as pending:
+                api.create_attendance_challenge(order_id, worker, public_api_url="https://app-api.example.test")
+            self.assertEqual(pending.exception.status_code, 409)
+
+            confirmed = api.decide_worker_assignment_atomically(order_id, worker, revision, True)
+            self.assertEqual(confirmed["assignment_confirmation_status"], "CONFIRMED")
+            self.assertTrue(confirmed["is_assigned_to_worker"])
+            self.assertNotIn("worker_assignment_confirmation", confirmed)
+            repeated = api.decide_worker_assignment_atomically(order_id, worker, revision, True)
+            self.assertEqual(confirmed, repeated)
+
+            order["id"] = order["external_order_id"] = "ASSIGNMENT-DECLINE"
+            api.save_order(order)
+            declined_order_id = order["id"]
+            api.decide_order_application_atomically(declined_order_id, "test-application", "APPROVED", logist)
+            saved = api.get_order(declined_order_id)
+            own = api.order_for_user(saved, worker)
+            decline_revision = own["worker_assignment_confirmation"]["revision"]
+            declined = api.decide_worker_assignment_atomically(declined_order_id, worker, decline_revision, False)
+            self.assertFalse(declined["is_assigned_to_worker"])
+            self.assertEqual(declined["status"], "PROCESSED")
+            saved = api.get_order(declined_order_id)
+            self.assertEqual(saved.get("worker_reviews") or {}, {})
+            visible = api.order_for_user(saved, logist)["applications"][0]
+            self.assertEqual(visible["assignment_confirmation_status"], "DECLINED")
+            self.assertEqual(visible["decision_reason"], "assignment_declined")
+
     def test_logist_cannot_edit_client_facing_prices(self) -> None:
         order = api.normalize_external_order(sample_payload())
         order["logist_account_id"] = "logist-1"
@@ -1984,6 +2038,9 @@ class ActiveApiTests(unittest.TestCase):
                     )["requires_logist_attention"]
                 )
 
+                worker_order = api.order_for_user(api.get_order(order["id"]), worker)
+                revision = worker_order["worker_assignment_confirmation"]["revision"]
+                api.decide_worker_assignment_atomically(order["id"], worker, revision, True)
                 challenge = api.create_attendance_challenge(order["id"], worker, public_api_url="https://api.example.test")
                 api.confirm_attendance_by_client(client, token=challenge["confirmation_url"].rsplit("/", 1)[1])
                 challenge = api.create_attendance_challenge(order["id"], worker, public_api_url="https://api.example.test")

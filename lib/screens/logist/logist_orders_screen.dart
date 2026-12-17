@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../main.dart' show gpmApi;
@@ -616,6 +618,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
   late Map<String, dynamic> order;
   bool _isUpdating = false;
   bool _companyWorkerAccess = false;
+  Timer? _assignmentPoll;
 
   @override
   void initState() {
@@ -623,6 +626,36 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
     order = Map<String, dynamic>.from(widget.order);
     _applicationsFuture = _loadApplications();
     _loadWorkerAccess();
+    _watchAssignmentReplies();
+  }
+
+  @override
+  void dispose() {
+    _assignmentPoll?.cancel();
+    super.dispose();
+  }
+
+  void _watchAssignmentReplies() {
+    _assignmentPoll?.cancel();
+    final applications = (order['applications'] as List? ?? const []).whereType<Map>();
+    if (!gpmApi.isApiMode ||
+        !applications.any((application) => application['assignment_confirmation_status'] == 'PENDING')) {
+      return;
+    }
+    _assignmentPoll = Timer(const Duration(seconds: 30), _pollAssignmentReplies);
+  }
+
+  Future<void> _pollAssignmentReplies() async {
+    if (!mounted) return;
+    try {
+      if (!_isUpdating && ModalRoute.of(context)?.isCurrent == true) {
+        await _refreshDetails(notifyList: false);
+      }
+    } catch (_) {
+      // Retry while the order still has unanswered assignments.
+    } finally {
+      if (mounted) _watchAssignmentReplies();
+    }
   }
 
   Future<void> _loadWorkerAccess() async {
@@ -638,13 +671,13 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
     return gpmApi.getApplicationsForOrder(order['id'].toString());
   }
 
-  Future<void> _refreshDetails() async {
+  Future<void> _refreshDetails({bool notifyList = true}) async {
     final freshOrder = await gpmApi.getOrderById(order['id'].toString());
     final applications = await gpmApi.getApplicationsForOrder(
       order['id'].toString(),
     );
 
-    if (!mounted) return;
+    if (!mounted || (!notifyList && _isUpdating)) return;
 
     setState(() {
       if (freshOrder != null) {
@@ -657,7 +690,8 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
       }
       _applicationsFuture = Future.value(applications);
     });
-    widget.onUpdate();
+    _watchAssignmentReplies();
+    if (notifyList) widget.onUpdate();
   }
 
   Future<void> _editDraft() async {
@@ -1267,6 +1301,13 @@ class _ApplicationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = application['status']?.toString();
     final isPending = status == 'PENDING';
+    final confirmation = application['assignment_confirmation_status'];
+    final confirmationText = switch (confirmation) {
+      'PENDING' => 'Ждет ответа',
+      'CONFIRMED' => 'Подтвердил выход',
+      'DECLINED' => 'Отказался от выхода',
+      _ => null,
+    };
     final worker = application['worker'] is Map
         ? Map<String, dynamic>.from(application['worker'])
         : <String, dynamic>{};
@@ -1300,8 +1341,8 @@ class _ApplicationCard extends StatelessWidget {
                   ),
                 ),
                 _StatusPill(
-                  text: _applicationStatusText(status),
-                  color: _applicationStatusColor(status),
+                  text: confirmationText ?? _applicationStatusText(status),
+                  color: confirmation == 'PENDING' ? Colors.orange : _applicationStatusColor(status),
                 ),
               ],
             ),
