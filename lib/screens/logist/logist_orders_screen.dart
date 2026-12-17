@@ -284,12 +284,8 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
               FutureBuilder<bool>(
                 future: _createOrderAccess,
                 builder: (context, snapshot) {
-                  if (!snapshot.hasData) return const SizedBox.shrink();
-                  return ContextHelpButton(
-                    topic: snapshot.data == true
-                        ? HelpTopics.appOrders
-                        : HelpTopics.companyOrders,
-                  );
+                  if (snapshot.data != true) return const SizedBox.shrink();
+                  return const ContextHelpButton(topic: HelpTopics.appOrders);
                 },
               ),
             ],

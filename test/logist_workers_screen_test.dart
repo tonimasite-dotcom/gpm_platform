@@ -143,7 +143,7 @@ void main() {
     }
   });
 
-  testWidgets('only outside logists see the order creation action', (tester) async {
+  testWidgets('only outside logists see creation and publication help', (tester) async {
     for (final companyLogist in [true, false]) {
       app.gpmApi = _CompanyAccessApi(companyLogist);
       await tester.pumpWidget(
@@ -158,18 +158,15 @@ void main() {
         find.widgetWithText(FilledButton, 'Создать'),
         companyLogist ? findsNothing : findsOneWidget,
       );
-      final topic = companyLogist
-          ? HelpTopics.companyOrders
-          : HelpTopics.appOrders;
-      final help = find.byWidgetPredicate(
-        (widget) => widget is ContextHelpButton && widget.topic == topic,
-      );
-      expect(help, findsOneWidget);
-      await tester.tap(help);
-      await tester.pumpAndSettle();
-      expect(find.text(topic.title), findsOneWidget);
-      await tester.tap(find.text('Понятно'));
-      await tester.pumpAndSettle();
+      final help = find.byType(ContextHelpButton);
+      expect(help, companyLogist ? findsNothing : findsOneWidget);
+      if (!companyLogist) {
+        await tester.tap(help);
+        await tester.pumpAndSettle();
+        expect(find.text(HelpTopics.appOrders.title), findsOneWidget);
+        await tester.tap(find.text('Понятно'));
+        await tester.pumpAndSettle();
+      }
     }
   });
 
