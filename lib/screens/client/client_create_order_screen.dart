@@ -645,6 +645,7 @@ class _ClientCreateOrderScreenState extends State<ClientCreateOrderScreen> {
                             labelText: 'Время',
                             hintText: '14:30',
                             prefixIcon: Icon(Icons.schedule),
+                            errorMaxLines: 3,
                           ),
                           validator: _validateTime,
                         ),

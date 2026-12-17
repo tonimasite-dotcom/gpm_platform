@@ -43,12 +43,15 @@ void main() {
       await tester.pump();
     }
 
-    expect(find.textContaining('Начало не раньше чем через 1 час.'), findsOneWidget);
+    expect(
+      find.textContaining('Начало не раньше чем через 1 час.'),
+      findsOneWidget,
+    );
     final now = DateTime.now();
     await validateStart(now.subtract(const Duration(days: 1)));
     expect(find.text('Дата и время уже прошли. Укажите новые.'), findsOneWidget);
 
-    await validateStart(now.add(const Duration(minutes: 30)));
+    await validateStart(now.add(const Duration(minutes: 45)));
     expect(find.text('Дата и время уже прошли. Укажите новые.'), findsNothing);
     expect(find.text('Выберите время не раньше чем через час.'), findsOneWidget);
 

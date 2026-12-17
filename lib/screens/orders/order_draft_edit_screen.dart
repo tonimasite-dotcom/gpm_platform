@@ -398,7 +398,7 @@ class _OrderDraftEditScreenState extends State<OrderDraftEditScreen> {
       padding: const EdgeInsets.only(bottom: 12),
       child: TextFormField(
         controller: controller,
-        decoration: InputDecoration(labelText: label),
+        decoration: InputDecoration(labelText: label, errorMaxLines: 3),
         validator: validator,
         keyboardType: keyboardType,
         inputFormatters: inputFormatters,
