@@ -1057,30 +1057,51 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
                 }
 
                 final applications = snapshot.data ?? [];
-                if (applications.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Text('Откликов пока нет'),
-                  );
-                }
+                final assignedWithoutApplication = [
+                  if (!_companyWorkerAccess)
+                    for (final worker
+                        in (order['assigned_workers'] as List? ?? const []).whereType<Map>())
+                      if (!applications.any((application) => application['worker_id'] == worker['id']))
+                        Map<String, dynamic>.from(worker),
+                ];
 
                 return Column(
-                  children: applications
-                      .map(
-                        (application) => _ApplicationCard(
-                          application: application,
-                          onProfile: _companyWorkerAccess
-                              ? () => _openWorkerProfile(
-                                  application['worker_id'].toString(),
-                                )
-                              : null,
-                          isUpdating: _isUpdating,
-                          onApprove: () =>
-                              _approve(application['id'].toString()),
-                          onReject: () => _reject(application['id'].toString()),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (applications.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Text('Откликов пока нет'),
+                      ),
+                    for (final application in applications)
+                      _ApplicationCard(
+                        application: application,
+                        onProfile: _companyWorkerAccess
+                            ? () => _openWorkerProfile(application['worker_id'].toString())
+                            : null,
+                        isUpdating: _isUpdating,
+                        onApprove: () => _approve(application['id'].toString()),
+                        onReject: () => _reject(application['id'].toString()),
+                      ),
+                    if (assignedWithoutApplication.isNotEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text('Назначенные исполнители'),
+                      ),
+                    for (final worker in assignedWithoutApplication)
+                      Card(
+                        child: ListTile(
+                          title: Text((worker['display_name'] ?? worker['full_name'] ?? 'Исполнитель').toString()),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              WorkerVerificationBadges(worker: worker),
+                              WorkerPublicRating(worker: worker),
+                            ],
+                          ),
                         ),
-                      )
-                      .toList(),
+                      ),
+                  ],
                 );
               },
             ),
