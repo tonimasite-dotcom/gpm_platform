@@ -35,7 +35,11 @@ class HeadlessLeaderTests(unittest.TestCase):
         return bridge.sync(self.order["id"], {**self.payload, **changes})
 
     def test_ordinary_brigadier_auto_enrolls_without_linking_or_assigning(self):
-        before = api.get_order(self.order["id"])
+        order_id = self.order["id"]
+        before = api.get_order(order_id)
+        self.assertTrue(flow.state(order_id, self.logist)["setup_required"])
+        self.assertFalse(flow.state(order_id, self.logist)["manual_enable_allowed"])
+        self.error(403, flow.enable_order, order_id, self.logist)
         self.assertTrue(self.sync()["ready"])
         after = api.get_order(self.order["id"])
         self.assertEqual(after["crew_leader_account_id"], "leader")

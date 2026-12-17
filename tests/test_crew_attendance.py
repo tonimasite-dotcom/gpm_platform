@@ -273,6 +273,25 @@ class CrewAttendanceTests(unittest.TestCase):
             confirmation.review(proof["evidence_id"], self.logist, "approve", "Verified exception")
         self.assertEqual(len(api.list_order_attendance(self.order["id"], self.client)["attendance"]), 2)
 
+    def test_manual_activation_is_available_only_to_external_logists(self):
+        order_id = self.order["id"]
+        with self.db() as connection:
+            legacy_order = api.read_order_in_connection(connection, order_id)
+            legacy_order.pop("attendance_policy", None)
+            api.write_order_in_connection(connection, legacy_order)
+
+        self.assertTrue(flow.state(order_id, self.logist)["manual_enable_allowed"])
+        self.assertTrue(flow.enable_order(order_id, self.logist)["success"])
+        self.assertTrue(s.protected(api.get_order(order_id)))
+
+        with self.db() as connection:
+            api.crm_logist_ids.grant(connection, self.logist["sub"], assigned_by="synthetic")
+            api.write_order_in_connection(connection, legacy_order)
+
+        self.assertFalse(flow.state(order_id, self.logist)["manual_enable_allowed"])
+        self.error(403, flow.enable_order, order_id, self.logist)
+        self.assertFalse(s.protected(api.get_order(order_id)))
+
     def test_activation_preserves_an_already_started_legacy_shift(self):
         with self.db() as c:
             order=api.read_order_in_connection(c,self.order["id"])
