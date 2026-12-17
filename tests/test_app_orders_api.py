@@ -680,6 +680,10 @@ class ActiveApiTests(unittest.TestCase):
             visible = api.order_for_user(saved, logist)["applications"][0]
             self.assertEqual(visible["assignment_confirmation_status"], "DECLINED")
             self.assertEqual(visible["decision_reason"], "assignment_declined")
+            repeated_decline = api.decide_worker_assignment_atomically(
+                declined_order_id, worker, decline_revision, False,
+            )
+            self.assertIsNone(repeated_decline)
 
     def test_logist_cannot_edit_client_facing_prices(self) -> None:
         order = api.normalize_external_order(sample_payload())
