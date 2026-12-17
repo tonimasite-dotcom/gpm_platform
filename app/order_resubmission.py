@@ -189,6 +189,7 @@ def patch_copy(order_id, patch, *, actor, integration):
                 parent.get("assigned_worker_ids") or []
             ):
                 raise HTTPException(409, "worker count cannot be lower than assigned workers")
+            service.register_worker_terms_edit(connection, parent, content)
             parent.update(content)
             parent.update(publication_review_hold=False)
             parent.pop("pending_moderation_id", None)

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../main.dart' show gpmApi;
@@ -14,7 +16,9 @@ import '../../widgets/order_address_link.dart';
 import 'worker_referral_promo.dart';
 
 class WorkerOrdersScreen extends StatefulWidget {
-  const WorkerOrdersScreen({super.key});
+  const WorkerOrdersScreen({super.key, this.onPendingChangesCount});
+
+  final ValueChanged<int>? onPendingChangesCount;
 
   @override
   State<WorkerOrdersScreen> createState() => _WorkerOrdersScreenState();
@@ -26,35 +30,88 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
   List<Map<String, dynamic>> availableOrders = [];
   List<Map<String, dynamic>> activeOrders = [];
   List<Map<String, dynamic>> historyOrders = [];
+  List<Map<String, dynamic>> pendingChanges = [];
+  final _snapshot = ValueNotifier<List<Map<String, dynamic>>>([]);
+  Timer? _poll;
+  Future<void>? _loading;
 
   @override
   void initState() {
     super.initState();
     loadOrders();
+    if (gpmApi.isApiMode) {
+      _poll = Timer.periodic(const Duration(seconds: 30), (_) {
+        unawaited(loadOrders(silent: true));
+      });
+    }
   }
 
-  Future<void> loadOrders() async {
-    setState(() => isLoading = true);
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _snapshot.dispose();
+    super.dispose();
+  }
 
+  Future<void> loadOrders({bool silent = false}) {
+    return _loading ??= _fetchOrders(silent).whenComplete(() => _loading = null);
+  }
+
+  Future<void> _fetchOrders(bool silent) async {
     try {
       final orders = await gpmApi.getOrdersForWorker(
         GpmApiService.demoWorkerId,
       );
 
       if (!mounted) return;
+      final previousCount = pendingChanges.length;
       setState(() {
+        pendingChanges = orders.where((order) => order['worker_order_change'] is Map).toList();
         availableOrders = orders.where(_isAvailableForWorker).toList();
         activeOrders = orders.where(_isActiveForWorker).toList();
         historyOrders = orders.where(_isHistoryForWorker).toList();
         isLoading = false;
       });
+      _snapshot.value = orders;
+      if (previousCount != pendingChanges.length) {
+        widget.onPendingChangesCount?.call(pendingChanges.length);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => isLoading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Ошибка загрузки: $e')));
+      if (!silent) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Ошибка загрузки: $e')));
+      }
     }
+  }
+
+  Future<void> _openPendingChanges() async {
+    final selected = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final order in pendingChanges)
+              ListTile(
+                title: Text((order['title'] ?? order['description'] ?? 'Заявка').toString()),
+                subtitle: Text('Заявка № ${order['external_order_id'] ?? order['id']}'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(context, order),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || selected == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkerOrderDetailsScreen(order: selected, snapshot: _snapshot),
+      ),
+    );
+    await loadOrders();
   }
 
   bool _isAvailableForWorker(Map<String, dynamic> order) {
@@ -116,6 +173,19 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
       length: 3,
       child: Column(
         children: [
+          if (pendingChanges.isNotEmpty)
+            Semantics(
+              liveRegion: true,
+              child: Card(
+                margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                child: ListTile(
+                  leading: const Icon(Icons.notifications_active_outlined),
+                  title: Text('Логист изменил заявки: ${pendingChanges.length}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _openPendingChanges,
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
             child: WorkerReferralPromoCard(
@@ -161,6 +231,7 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
                     orders: _filterByDay(availableOrders),
                     emptyText: _emptyText('Нет доступных заказов'),
                     onChanged: loadOrders,
+                    snapshot: _snapshot,
                   ),
                 ),
                 RefreshIndicator(
@@ -169,6 +240,7 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
                     orders: _filterByDay(activeOrders),
                     emptyText: _emptyText('Нет активных откликов и заказов'),
                     onChanged: loadOrders,
+                    snapshot: _snapshot,
                   ),
                 ),
                 RefreshIndicator(
@@ -177,6 +249,7 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
                     orders: _filterByDay(historyOrders),
                     emptyText: _emptyText('История пуста'),
                     onChanged: loadOrders,
+                    snapshot: _snapshot,
                   ),
                 ),
               ],
@@ -192,12 +265,14 @@ class OrdersList extends StatelessWidget {
   final List<Map<String, dynamic>> orders;
   final String emptyText;
   final VoidCallback onChanged;
+  final ValueNotifier<List<Map<String, dynamic>>>? snapshot;
 
   const OrdersList({
     super.key,
     required this.orders,
     required this.emptyText,
     required this.onChanged,
+    this.snapshot,
   });
 
   @override
@@ -263,7 +338,7 @@ class OrdersList extends StatelessWidget {
                   await Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => WorkerOrderDetailsScreen(order: order),
+                      builder: (_) => WorkerOrderDetailsScreen(order: order, snapshot: snapshot),
                     ),
                   );
                   onChanged();
@@ -289,6 +364,7 @@ class OrdersList extends StatelessWidget {
 
   String _workerStatusText(Map<String, dynamic> order) {
     final orderStatus = order['status']?.toString();
+    if (order['worker_order_change'] is Map) return 'Условия изменились';
     if (orderStatus == 'DONE_PENDING' || orderStatus == 'CONVERTED') {
       return orderStatusText(orderStatus);
     }
@@ -336,6 +412,7 @@ class _WorkerOrderApplyButtonState extends State<_WorkerOrderApplyButton> {
     try {
       final result = await gpmApi.applyToOrder(
         orderId: widget.order['id'].toString(),
+        termsRevision: widget.order['terms_revision'] as String?,
         workerId: GpmApiService.demoWorkerId,
         workerName: GpmApiService.demoWorkerName,
       );
@@ -426,7 +503,9 @@ class _LocationLine extends StatelessWidget {
 class WorkerOrderDetailsScreen extends StatefulWidget {
   final Map<String, dynamic> order;
 
-  const WorkerOrderDetailsScreen({super.key, required this.order});
+  final ValueNotifier<List<Map<String, dynamic>>>? snapshot;
+
+  const WorkerOrderDetailsScreen({super.key, required this.order, this.snapshot});
 
   @override
   State<WorkerOrderDetailsScreen> createState() =>
@@ -436,11 +515,80 @@ class WorkerOrderDetailsScreen extends StatefulWidget {
 class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
   late Map<String, dynamic> order;
   bool isApplying = false;
+  bool _unavailable = false;
 
   @override
   void initState() {
     super.initState();
     order = Map<String, dynamic>.from(widget.order);
+    widget.snapshot?.addListener(_onOrdersUpdated);
+  }
+
+  @override
+  void dispose() {
+    widget.snapshot?.removeListener(_onOrdersUpdated);
+    super.dispose();
+  }
+
+  void _onOrdersUpdated() {
+    if (isApplying) return;
+    for (final fresh in widget.snapshot!.value) {
+      if (fresh['id'] == order['id']) {
+        setState(() {
+          order = fresh;
+          _unavailable = false;
+        });
+        return;
+      }
+    }
+    setState(() => _unavailable = true);
+  }
+
+  Future<void> _decideChanges(String revision, bool accepted) async {
+    if (isApplying) return;
+    if (!accepted) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Отклонить изменения?'),
+          content: const Text('Вы откажетесь от заявки. Рейтинг сохранится.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Назад'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Отклонить'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+    }
+    setState(() => isApplying = true);
+    try {
+      await gpmApi.decideOrderChanges(
+        orderId: order['id'].toString(),
+        revision: revision,
+        accepted: accepted,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(
+          accepted ? 'Вы приняли изменения' : 'Вы отказались от заявки. Рейтинг сохранен.',
+        )),
+      );
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+      await _refreshOrder();
+    } finally {
+      if (mounted) setState(() => isApplying = false);
+    }
   }
 
   Future<void> applyToOrder() async {
@@ -449,6 +597,7 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
     try {
       final result = await gpmApi.applyToOrder(
         orderId: order['id'].toString(),
+        termsRevision: order['terms_revision'] as String?,
         workerId: GpmApiService.demoWorkerId,
         workerName: GpmApiService.demoWorkerName,
       );
@@ -482,9 +631,15 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
   }
 
   Future<void> _refreshOrder() async {
-    final fresh = await gpmApi.getOrderById(order['id'].toString());
-    if (mounted && fresh != null) {
-      setState(() => order = Map<String, dynamic>.from(fresh));
+    try {
+      final fresh = await gpmApi.getOrderById(order['id'].toString());
+      if (!mounted) return;
+      setState(() {
+        if (fresh != null) order = fresh;
+        _unavailable = fresh == null;
+      });
+    } catch (_) {
+      // Keep the displayed terms until the next successful refresh.
     }
   }
 
@@ -496,10 +651,14 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
     final canApply =
         applicationStatus == null && order['status'] == 'PROCESSED';
     final isAssigned = order['is_assigned_to_worker'] == true;
+    final change = order['worker_order_change'];
+    final revision = change is Map ? change['revision'] as String? : null;
 
     return Scaffold(
       appBar: AppBar(title: Text('Заявка № $orderNumber')),
-      body: Padding(
+      body: _unavailable
+          ? const Center(child: Text('Заявка больше недоступна'))
+          : Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -517,6 +676,8 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
+                    if (revision != null)
+                      _WorkerOrderChangeSummary(changes: change['changes'] as List),
                     _OrderFact(label: 'Город', value: order['city']),
                     _OrderFact(
                       label: 'Номер заказа',
@@ -553,7 +714,7 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
                       text: _workerStatusText(order),
                       color: _workerStatusColor(order),
                     ),
-                    if (isAssigned) ...[
+                    if (isAssigned && revision == null) ...[
                       const SizedBox(height: 20),
                       WorkerAttendancePanel(
                         orderId: order['id'].toString(),
@@ -577,10 +738,24 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _primaryAction(canApply),
+            if (revision != null)
+              GpmActionButtons(
+                children: [
+                  OutlinedButton(
+                    onPressed: isApplying ? null : () => _decideChanges(revision, false),
+                    child: const Text('Отклонить изменения'),
+                  ),
+                  FilledButton(
+                    onPressed: isApplying ? null : () => _decideChanges(revision, true),
+                    child: const Text('Принять изменения'),
+                  ),
+                ],
+              )
+            else
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _primaryAction(canApply),
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                 ),
@@ -618,6 +793,75 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
     }
     if (order['status'] == 'CONVERTED') return 'Заказ завершен';
     return 'Отклик уже создан';
+  }
+}
+
+class _WorkerOrderChangeSummary extends StatelessWidget {
+  const _WorkerOrderChangeSummary({required this.changes});
+
+  final List<dynamic> changes;
+
+  static const _labels = {
+    'title': 'Название',
+    'description': 'Описание',
+    'scheduled_at': 'Дата и время',
+    'city': 'Город',
+    'address': 'Адрес',
+    'metro': 'Метро',
+    'workers_count': 'Число исполнителей',
+    'work_mode': 'Режим работы',
+    'hours': 'Продолжительность',
+    'min_time': 'Минимальное оплачиваемое время',
+    'shift_description': 'Описание смены',
+    'performer_rate': 'Ставка',
+    'national': 'Требование к гражданству',
+    'worker_category': 'Категория исполнителя',
+    'additional_info': 'Дополнительная информация',
+  };
+
+  String _value(String field, dynamic value) {
+    if (value == null || value.toString().isEmpty) return 'Не указано';
+    return switch (field) {
+      'scheduled_at' => formatOrderSchedule(value),
+      'work_mode' => _workModeText({'work_mode': value}),
+      'hours' || 'min_time' => '$value ч',
+      'performer_rate' => '$value ₽',
+      'national' => switch (value) {
+        'yes' => 'Только РФ',
+        'no' => 'Без гражданства РФ',
+        _ => 'Любое',
+      },
+      _ => value.toString(),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Логист изменил заявку', style: Theme.of(context).textTheme.titleMedium),
+            for (final change in changes.whereType<Map>())
+              if (_labels.containsKey(change['field']))
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_labels[change['field']]!, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      Text('Было: ${_value(change['field'] as String, change['before'])}'),
+                      Text('Стало: ${_value(change['field'] as String, change['after'])}'),
+                    ],
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

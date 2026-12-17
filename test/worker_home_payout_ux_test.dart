@@ -66,6 +66,7 @@ class _WorkerUxApi extends GpmApiService {
     required String orderId,
     required String workerId,
     required String workerName,
+    String? termsRevision,
   }) async {
     applications++;
     return {'success': true};

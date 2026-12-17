@@ -532,6 +532,77 @@ class ActiveApiTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.status_code, 409)
 
+    def test_published_terms_reach_only_previous_workers_and_decline_keeps_rating(self) -> None:
+        worker = {"sub": "worker-1", "role": "worker"}
+        applicant = {"sub": "worker-2", "role": "worker"}
+        other = {"sub": "worker-3", "role": "worker"}
+        logist = {"sub": "logist-1", "role": "logist"}
+        with tempfile.TemporaryDirectory() as temp_dir, patch.dict(os.environ, {
+            "GPM_APP_SQLITE_DB_FILE": os.path.join(temp_dir, "orders.sqlite3"),
+            "GPM_APP_DATABASE_URL": "",
+            "DATABASE_URL": "",
+        }):
+            order = api.normalize_external_order(sample_payload())
+            order.update(
+                logist_account_id=logist["sub"], status="IN_PROCESS",
+                assigned_worker_ids=[worker["sub"]], description="Старое описание",
+                city="Москва",
+                applications=[
+                    {"id": "a1", "worker_id": worker["sub"], "status": "APPROVED"},
+                    {"id": "a2", "worker_id": applicant["sub"], "status": "PENDING"},
+                ],
+            )
+            api.save_order(order)
+            order_id = order["id"]
+            first = api.patch_order_atomically(
+                order_id, {"description": "Новое описание", "city": "Казань"},
+                actor=logist, integration=False,
+            )
+            for actor in (worker, applicant):
+                visible = api.orders_for_user([first], actor, profile={})[0]
+                self.assertEqual(visible["worker_order_change"]["changes"], [
+                    {"field": "description", "before": "Старое описание", "after": "Новое описание"},
+                    {"field": "city", "before": "Москва", "after": "Казань"},
+                ])
+                self.assertNotIn(api.order_changes.STATE, visible)
+            self.assertNotIn("worker_order_change", api.order_for_user(first, other))
+            self.assertNotIn("worker_order_change", api.order_for_user(first, logist))
+            first_revision = api.order_for_user(first, worker)["terms_revision"]
+
+            latest = api.patch_order_atomically(
+                order_id, {"description": "Последнее описание"}, actor=logist, integration=False,
+            )
+            revision = api.order_for_user(latest, worker)["terms_revision"]
+            self.assertNotEqual(first_revision, revision)
+            with self.assertRaises(HTTPException) as stale:
+                api.decide_worker_terms_atomically(order_id, worker, first_revision, True)
+            self.assertEqual(stale.exception.status_code, 409)
+            with self.assertRaises(HTTPException) as pending:
+                api.create_attendance_challenge(order_id, worker, public_api_url="https://app-api.example.test")
+            self.assertEqual(pending.exception.status_code, 409)
+            with self.assertRaises(HTTPException) as premature:
+                api.decide_order_application_atomically(order_id, "a2", "APPROVED", logist)
+            self.assertEqual(premature.exception.status_code, 409)
+
+            declined = api.decide_worker_terms_atomically(order_id, worker, revision, False)
+            self.assertEqual(declined["status"], "PROCESSED")
+            self.assertEqual(declined["worker_application_status"], "REJECTED")
+            self.assertFalse(declined["is_assigned_to_worker"])
+            self.assertNotIn("worker_order_change", declined)
+            stored = api.get_order(order_id)
+            self.assertEqual(stored["applications"][0]["decision_reason"], "order_changes_declined")
+            self.assertEqual(stored.get("worker_reviews") or {}, {})
+            own_change = api.order_for_user(stored, applicant)["worker_order_change"]
+            self.assertEqual(own_change["changes"][0]["before"], "Старое описание")
+            self.assertEqual(own_change["changes"][0]["after"], "Последнее описание")
+            accepted = api.decide_worker_terms_atomically(order_id, applicant, revision, True)
+            self.assertEqual(accepted["worker_application_status"], "PENDING")
+            self.assertNotIn("worker_order_change", accepted)
+            self.assertEqual(
+                api.decide_order_application_atomically(order_id, "a2", "APPROVED", logist)["status"],
+                "APPROVED",
+            )
+
     def test_logist_cannot_edit_client_facing_prices(self) -> None:
         order = api.normalize_external_order(sample_payload())
         order["logist_account_id"] = "logist-1"

@@ -16,6 +16,7 @@ class WorkerHomeScreen extends StatefulWidget {
 
 class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
   int _currentIndex = 0;
+  int _pendingChanges = 0;
   final Set<int> _visited = {0};
 
   void _openSection(int index) {
@@ -28,7 +29,9 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final screens = [
-      const WorkerOrdersScreen(),
+      WorkerOrdersScreen(
+        onPendingChangesCount: (count) => setState(() => _pendingChanges = count),
+      ),
       WorkerDashboardScreen(onOpenOrders: () => _openSection(0)),
       const ChatThreadsScreen(role: ChatRole.worker),
       const WorkerFinanceScreen(),
@@ -43,7 +46,7 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
           (index) => TickerMode(
             enabled: index == _currentIndex,
             child:
-                (index == _currentIndex ||
+                (index == _currentIndex || index == 0 ||
                     (index == 2 && _visited.contains(index)))
                 ? screens[index]
                 : const SizedBox.shrink(),
@@ -54,18 +57,25 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
         currentIndex: _currentIndex,
         type: BottomNavigationBarType.fixed,
         onTap: _openSection,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.list_alt), label: 'Заявки'),
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Главная'),
+        items: [
           BottomNavigationBarItem(
+            icon: Badge.count(
+              count: _pendingChanges,
+              isLabelVisible: _pendingChanges > 0,
+              child: const Icon(Icons.list_alt),
+            ),
+            label: 'Заявки',
+          ),
+          const BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Главная'),
+          const BottomNavigationBarItem(
             icon: Icon(Icons.forum_outlined),
             label: 'Чаты',
           ),
-          BottomNavigationBarItem(
+          const BottomNavigationBarItem(
             icon: Icon(Icons.account_balance_wallet),
             label: 'Финансы',
           ),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Профиль'),
+          const BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Профиль'),
         ],
       ),
     );
