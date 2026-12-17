@@ -2480,9 +2480,14 @@ def order_application_view(application: dict[str, Any]) -> dict[str, Any]:
 
 
 def public_order_worker(worker: dict[str, Any]) -> dict[str, Any]:
-    return {key: worker[key] for key in (
+    visible = {key: worker[key] for key in (
         "id", "display_name", "full_name", "rating", "rating_summary",
     ) if key in worker}
+    if worker.get("identity_status") == "verified" or worker.get("passport_verified") is True:
+        visible["passport_verified"] = True
+    if worker.get("npd_status") == "verified" or worker.get("self_employed_verified") is True:
+        visible["self_employed_verified"] = True
+    return visible
 
 
 def order_for_user(order: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
