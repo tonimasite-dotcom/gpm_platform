@@ -2038,6 +2038,9 @@ class ActiveApiTests(unittest.TestCase):
                     )["requires_logist_attention"]
                 )
 
+                worker_order = api.order_for_user(api.get_order(order["id"]), worker)
+                revision = worker_order["worker_assignment_confirmation"]["revision"]
+                api.decide_worker_assignment_atomically(order["id"], worker, revision, True)
                 challenge = api.create_attendance_challenge(order["id"], worker, public_api_url="https://api.example.test")
                 api.confirm_attendance_by_client(client, token=challenge["confirmation_url"].rsplit("/", 1)[1])
                 challenge = api.create_attendance_challenge(order["id"], worker, public_api_url="https://api.example.test")

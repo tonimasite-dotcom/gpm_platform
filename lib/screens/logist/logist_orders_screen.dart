@@ -677,7 +677,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
       order['id'].toString(),
     );
 
-    if (!mounted) return;
+    if (!mounted || (!notifyList && _isUpdating)) return;
 
     setState(() {
       if (freshOrder != null) {
