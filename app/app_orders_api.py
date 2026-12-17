@@ -2483,13 +2483,10 @@ def public_order_worker(worker: dict[str, Any]) -> dict[str, Any]:
     visible = {key: worker[key] for key in (
         "id", "display_name", "full_name", "rating", "rating_summary",
     ) if key in worker}
-    if worker:
-        visible["passport_verified"] = (
-            worker.get("identity_status") == "verified" or worker.get("passport_verified") is True
-        )
-        visible["self_employed_verified"] = (
-            worker.get("npd_status") == "verified" or worker.get("self_employed_verified") is True
-        )
+    if worker.get("identity_status") == "verified" or worker.get("passport_verified") is True:
+        visible["passport_verified"] = True
+    if worker.get("npd_status") == "verified" or worker.get("self_employed_verified") is True:
+        visible["self_employed_verified"] = True
     return visible
 
 
