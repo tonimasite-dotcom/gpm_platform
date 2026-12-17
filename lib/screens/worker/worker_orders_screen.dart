@@ -30,7 +30,7 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
   List<Map<String, dynamic>> availableOrders = [];
   List<Map<String, dynamic>> activeOrders = [];
   List<Map<String, dynamic>> historyOrders = [];
-  List<Map<String, dynamic>> pendingChanges = [];
+  List<Map<String, dynamic>> pendingResponses = [];
   final _snapshot = ValueNotifier<List<Map<String, dynamic>>>([]);
   Timer? _poll;
   Future<void>? _loading;
@@ -64,17 +64,19 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
       );
 
       if (!mounted) return;
-      final previousCount = pendingChanges.length;
+      final previousCount = pendingResponses.length;
       setState(() {
-        pendingChanges = orders.where((order) => order['worker_order_change'] is Map).toList();
+        pendingResponses = orders.where((order) =>
+            order['worker_order_change'] is Map ||
+            order['worker_assignment_confirmation'] is Map).toList();
         availableOrders = orders.where(_isAvailableForWorker).toList();
         activeOrders = orders.where(_isActiveForWorker).toList();
         historyOrders = orders.where(_isHistoryForWorker).toList();
         isLoading = false;
       });
       _snapshot.value = orders;
-      if (previousCount != pendingChanges.length) {
-        widget.onPendingChangesCount?.call(pendingChanges.length);
+      if (previousCount != pendingResponses.length) {
+        widget.onPendingChangesCount?.call(pendingResponses.length);
       }
     } catch (e) {
       if (!mounted) return;
@@ -87,17 +89,21 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
     }
   }
 
-  Future<void> _openPendingChanges() async {
+  Future<void> _openPendingResponses() async {
     final selected = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       builder: (context) => SafeArea(
         child: ListView(
           shrinkWrap: true,
           children: [
-            for (final order in pendingChanges)
+            for (final order in pendingResponses)
               ListTile(
                 title: Text((order['title'] ?? order['description'] ?? 'Заявка').toString()),
-                subtitle: Text('Заявка № ${order['external_order_id'] ?? order['id']}'),
+                subtitle: Text(
+                  order['worker_order_change'] is Map
+                      ? 'Изменились условия'
+                      : 'Подтвердите выход',
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.pop(context, order),
               ),
@@ -173,16 +179,20 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
       length: 3,
       child: Column(
         children: [
-          if (pendingChanges.isNotEmpty)
+          if (pendingResponses.isNotEmpty)
             Semantics(
               liveRegion: true,
               child: Card(
                 margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
                 child: ListTile(
                   leading: const Icon(Icons.notifications_active_outlined),
-                  title: Text('Логист изменил заявки: ${pendingChanges.length}'),
+                  title: Text(
+                    pendingResponses.any((order) => order['worker_assignment_confirmation'] is Map)
+                        ? 'Заявки ждут ответа: ${pendingResponses.length}'
+                        : 'Логист изменил заявки: ${pendingResponses.length}',
+                  ),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: _openPendingChanges,
+                  onTap: _openPendingResponses,
                 ),
               ),
             ),
@@ -365,6 +375,11 @@ class OrdersList extends StatelessWidget {
   String _workerStatusText(Map<String, dynamic> order) {
     final orderStatus = order['status']?.toString();
     if (order['worker_order_change'] is Map) return 'Условия изменились';
+    if (order['worker_assignment_confirmation'] is Map) return 'Подтвердите выход';
+    if (order['assignment_confirmation_status'] == 'CONFIRMED' &&
+        const {'PROCESSED', 'IN_PROCESS'}.contains(orderStatus)) {
+      return 'Выход подтвержден';
+    }
     if (orderStatus == 'DONE_PENDING' || orderStatus == 'CONVERTED') {
       return orderStatusText(orderStatus);
     }
@@ -544,14 +559,22 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
     setState(() => _unavailable = true);
   }
 
-  Future<void> _decideChanges(String revision, bool accepted) async {
+  Future<void> _respondToOrder(
+    String revision,
+    bool accepted, {
+    bool assignment = false,
+  }) async {
     if (isApplying) return;
     if (!accepted) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Отклонить изменения?'),
-          content: const Text('Вы откажетесь от заявки. Рейтинг сохранится.'),
+          title: Text(assignment ? 'Отказаться от выхода?' : 'Отклонить изменения?'),
+          content: Text(
+            assignment
+                ? 'Назначение будет снято. Логист увидит ваш отказ.'
+                : 'Вы откажетесь от заявки. Рейтинг сохранится.',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -559,7 +582,7 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Отклонить'),
+              child: Text(assignment ? 'Не буду' : 'Отклонить'),
             ),
           ],
         ),
@@ -568,18 +591,24 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
     }
     setState(() => isApplying = true);
     try {
-      await gpmApi.decideOrderChanges(
+      final decide = assignment ? gpmApi.decideOrderAssignment : gpmApi.decideOrderChanges;
+      final response = await decide(
         orderId: order['id'].toString(),
         revision: revision,
         accepted: accepted,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(
-          accepted ? 'Вы приняли изменения' : 'Вы отказались от заявки. Рейтинг сохранен.',
-        )),
-      );
-      Navigator.pop(context);
+      final message = assignment
+          ? (accepted ? 'Вы подтвердили выход' : 'Вы отказались от выхода')
+          : (accepted ? 'Вы приняли изменения' : 'Вы отказались от заявки. Рейтинг сохранен.');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      final fresh = response['order'];
+      if (accepted && fresh is Map &&
+          (assignment || fresh['worker_assignment_confirmation'] is Map)) {
+        setState(() => order = Map<String, dynamic>.from(fresh));
+      } else {
+        Navigator.pop(context);
+      }
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -653,6 +682,9 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
     final isAssigned = order['is_assigned_to_worker'] == true;
     final change = order['worker_order_change'];
     final revision = change is Map ? change['revision'] as String? : null;
+    final assignment = order['worker_assignment_confirmation'];
+    final assignmentRevision = assignment is Map ? assignment['revision'] as String? : null;
+    final awaitingReply = revision != null || assignmentRevision != null;
 
     return Scaffold(
       appBar: AppBar(title: Text('Заявка № $orderNumber')),
@@ -678,6 +710,14 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
                     const SizedBox(height: 16),
                     if (revision != null)
                       _WorkerOrderChangeSummary(changes: change['changes'] as List),
+                    if (revision == null && assignmentRevision != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: Text(
+                          'Вы назначены на заявку. Подтвердите выход.',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
                     _OrderFact(label: 'Город', value: order['city']),
                     _OrderFact(
                       label: 'Номер заказа',
@@ -714,7 +754,7 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
                       text: _workerStatusText(order),
                       color: _workerStatusColor(order),
                     ),
-                    if (isAssigned && revision == null) ...[
+                    if (isAssigned && !awaitingReply) ...[
                       const SizedBox(height: 20),
                       WorkerAttendancePanel(
                         orderId: order['id'].toString(),
@@ -742,12 +782,29 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
               GpmActionButtons(
                 children: [
                   OutlinedButton(
-                    onPressed: isApplying ? null : () => _decideChanges(revision, false),
+                    onPressed: isApplying ? null : () => _respondToOrder(revision, false),
                     child: const Text('Отклонить изменения'),
                   ),
                   FilledButton(
-                    onPressed: isApplying ? null : () => _decideChanges(revision, true),
+                    onPressed: isApplying ? null : () => _respondToOrder(revision, true),
                     child: const Text('Принять изменения'),
+                  ),
+                ],
+              )
+            else if (assignmentRevision != null)
+              GpmActionButtons(
+                children: [
+                  OutlinedButton(
+                    onPressed: isApplying
+                        ? null
+                        : () => _respondToOrder(assignmentRevision, false, assignment: true),
+                    child: const Text('Не буду'),
+                  ),
+                  FilledButton(
+                    onPressed: isApplying
+                        ? null
+                        : () => _respondToOrder(assignmentRevision, true, assignment: true),
+                    child: const Text('Буду'),
                   ),
                 ],
               )
@@ -924,6 +981,8 @@ String _workerStatusText(Map<String, dynamic> order) {
     return orderStatusText(orderStatus);
   }
 
+  if (order['worker_assignment_confirmation'] is Map) return 'Ждет подтверждения выхода';
+  if (order['assignment_confirmation_status'] == 'CONFIRMED') return 'Выход подтвержден';
   final applicationStatus = order['worker_application_status'];
   if (applicationStatus == 'PENDING') return 'Отклик на рассмотрении';
   if (applicationStatus == 'APPROVED') return 'Вы назначены';
@@ -937,6 +996,7 @@ Color _workerStatusColor(Map<String, dynamic> order) {
     return orderStatusColor(orderStatus);
   }
 
+  if (order['worker_assignment_confirmation'] is Map) return Colors.orange;
   final applicationStatus = order['worker_application_status'];
   if (applicationStatus == 'PENDING') return Colors.orange;
   if (applicationStatus == 'APPROVED') return Colors.green;

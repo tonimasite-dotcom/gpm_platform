@@ -22,7 +22,7 @@ from uuid import UUID, uuid4
 import yaml
 
 from app import crm_logist_ids, worker_payouts, worker_ratings
-from app import crew_storage, crew_flow, crew_confirmation, crew_routes, order_changes
+from app import assignment_confirmation, crew_storage, crew_flow, crew_confirmation, crew_routes, order_changes
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
@@ -2473,10 +2473,14 @@ def _visible_worker_rating(review: dict[str, Any]) -> dict[str, Any]:
 
 
 def order_application_view(application: dict[str, Any]) -> dict[str, Any]:
-    return {key: application[key] for key in (
+    visible = {key: application[key] for key in (
         "id", "order_id", "worker_id", "worker_name", "status",
         "created_at", "decided_at", "decided_by", "decision_reason",
     ) if key in application}
+    confirmation_status = assignment_confirmation.public_status(application)
+    if confirmation_status:
+        visible["assignment_confirmation_status"] = confirmation_status
+    return visible
 
 
 def public_order_worker(worker: dict[str, Any]) -> dict[str, Any]:
@@ -2533,6 +2537,12 @@ def order_for_user(order: dict[str, Any], user: dict[str, Any]) -> dict[str, Any
         worker_notice = order_changes.notice(order, account_id)
         if worker_notice:
             visible["worker_order_change"] = worker_notice
+        if account_id in assigned:
+            confirmation = assignment_confirmation.pending(order, account_id)
+            if confirmation is not None:
+                visible["worker_assignment_confirmation"] = {"revision": confirmation["revision"]}
+            if own_application:
+                visible["assignment_confirmation_status"] = assignment_confirmation.public_status(own_application)
         visible.pop("applications", None)
         visible.pop("assigned_worker_ids", None)
         visible.pop("assigned_workers", None)
@@ -2859,6 +2869,7 @@ def create_attendance_challenge(
         if crew_storage.protected(order) or order.get("crew_leader_sync_managed"):
             raise HTTPException(409, order.get("crew_leader_sync_blocked") or "Обновите заявку и повторите отметку через QR-табель")
         order_changes.require_review(order, worker_account_id)
+        assignment_confirmation.require_confirmed(order, worker_account_id)
         assigned = [str(item) for item in order.get("assigned_worker_ids") or []]
         if worker_account_id not in assigned:
             raise HTTPException(status_code=403, detail="worker is not assigned to this order")
@@ -3007,6 +3018,7 @@ def _complete_attendance_event_in_connection(
     if order is None or order.get("status") not in {"PROCESSED", "IN_PROCESS"}:
         raise HTTPException(status_code=409, detail="order is not accepting attendance")
     order_changes.require_review(order, worker_account_id)
+    assignment_confirmation.require_confirmed(order, worker_account_id)
     assigned = [str(item) for item in order.get("assigned_worker_ids") or []]
     if worker_account_id not in assigned:
         raise HTTPException(status_code=403, detail="worker is not assigned to this order")
@@ -4224,6 +4236,7 @@ def patch_order_atomically(
             for worker_id in crew_storage.assigned(order):
                 if order_changes.notice(order, worker_id):
                     raise HTTPException(409, "Назначенные исполнители еще не ответили на изменения")
+                assignment_confirmation.require_confirmed(order, worker_id)
         rejected_pending_count = 0
         if closes_recruitment:
             if not order.get("assigned_worker_ids"):
@@ -5424,6 +5437,28 @@ def close_recruitment_in_order(
     return rejected_pending_count
 
 
+def withdraw_worker_from_order(connection, order, worker_id, *, reason):
+    for application in order.get("applications") or []:
+        if isinstance(application, dict) and str(application.get("worker_id") or "") == worker_id:
+            application.update(
+                status="REJECTED",
+                decided_at=serialize_datetime(utc_now()),
+                decided_by=worker_id,
+                decision_reason=reason,
+            )
+    assigned = crew_storage.assigned(order)
+    if worker_id not in assigned:
+        return
+    assigned.remove(worker_id)
+    order["assigned_worker_ids"] = assigned
+    if order.get("crew_leader_account_id") == worker_id:
+        order.pop("crew_leader_account_id", None)
+    if order.get("status") == "IN_PROCESS" and not attendance_already_started(connection, order):
+        order["status"] = "PROCESSED"
+        order.pop("recruitment_closed_at", None)
+        order.pop("recruitment_closed_by", None)
+
+
 def decide_worker_terms_atomically(order_id, user, revision, accepted):
     require_role(user, "worker")
     account_id = str(user.get("sub") or "")
@@ -5438,29 +5473,51 @@ def decide_worker_terms_atomically(order_id, user, revision, accepted):
         if notice is None or notice["revision"] != revision:
             raise HTTPException(409, "Заявка обновилась. Проверьте текущие условия")
         if not accepted:
-            for application in order.get("applications") or []:
-                if isinstance(application, dict) and str(application.get("worker_id")) == account_id:
-                    application.update(
-                        status="REJECTED",
-                        decided_at=serialize_datetime(utc_now()),
-                        decided_by=account_id,
-                        decision_reason="order_changes_declined",
-                    )
-            assigned = crew_storage.assigned(order)
-            if account_id in assigned:
-                assigned.remove(account_id)
-                order["assigned_worker_ids"] = assigned
-                if order.get("crew_leader_account_id") == account_id:
-                    order.pop("crew_leader_account_id", None)
-                if (order.get("status") == "IN_PROCESS"
-                        and not attendance_already_started(connection, order)):
-                    order["status"] = "PROCESSED"
-                    order.pop("recruitment_closed_at", None)
-                    order.pop("recruitment_closed_by", None)
+            withdraw_worker_from_order(connection, order, account_id, reason="order_changes_declined")
         order_changes.clear(order, account_id)
         write_order_in_connection(connection, order)
         record_audit_event_in_connection(
             connection, event_type="order_terms_decided", outcome="success",
+            actor_account_id=account_id, actor_username=str(user.get("username") or ""),
+            target_type="order", target_id=str(order["id"]),
+            details={"revision": revision, "accepted": accepted},
+        )
+        if not _is_sqlite_connection(connection):
+            connection.commit()
+    return order_for_user(order, user)
+
+
+def decide_worker_assignment_atomically(order_id, user, revision, accepted):
+    require_role(user, "worker")
+    account_id = str(user.get("sub") or "")
+    decision = "CONFIRMED" if accepted else "DECLINED"
+    init_db()
+    with db_connection() as connection:
+        if _is_sqlite_connection(connection):
+            connection.execute("BEGIN IMMEDIATE")
+        order = read_order_in_connection(connection, order_id, for_update=True)
+        if order is None:
+            raise HTTPException(404, "Заявка не найдена")
+        application = assignment_confirmation.application_for(order, account_id) or {}
+        confirmation = application.get(assignment_confirmation.FIELD) or {}
+        if confirmation.get("revision") != revision:
+            raise HTTPException(409, "Назначение изменилось. Откройте заявку снова")
+        if assignment_confirmation.public_status(application) == decision:
+            return order_for_user(order, user)
+        if (account_id not in crew_storage.assigned(order)
+                or assignment_confirmation.pending(order, account_id) is None):
+            raise HTTPException(409, "Назначение уже не ждет ответа")
+        if accepted:
+            order_changes.require_review(order, account_id)
+        else:
+            if _read_attendance_in_connection(connection, str(order["id"]), account_id):
+                raise HTTPException(409, "По заявке уже есть отметка. Обратитесь к логисту")
+            withdraw_worker_from_order(connection, order, account_id, reason="assignment_declined")
+            order_changes.clear(order, account_id)
+        confirmation["status"] = decision
+        write_order_in_connection(connection, order)
+        record_audit_event_in_connection(
+            connection, event_type="order_assignment_decided", outcome="success",
             actor_account_id=account_id, actor_username=str(user.get("username") or ""),
             target_type="order", target_id=str(order["id"]),
             details={"revision": revision, "accepted": accepted},
@@ -5569,6 +5626,8 @@ def decide_order_application_atomically(
         if normalized_decision == "APPROVED":
             if application.get("decision_reason") == "order_changes_declined":
                 raise HTTPException(409, "Исполнитель отказался от новых условий")
+            if application.get("decision_reason") == "assignment_declined":
+                raise HTTPException(409, "Исполнитель отказался от выхода")
             if order_changes.notice(order, worker_id):
                 raise HTTPException(409, "Исполнитель еще не принял новые условия")
         if normalized_decision == "APPROVED" and worker_id not in assigned:
@@ -5576,6 +5635,8 @@ def decide_order_application_atomically(
             if len(assigned) >= workers_count:
                 raise HTTPException(status_code=409, detail="all worker slots are filled")
             assigned.append(worker_id)
+            if order.get("status") in assignment_confirmation.ACTIVE:
+                assignment_confirmation.request(application)
         application["status"] = normalized_decision
         application["decided_at"] = serialize_datetime(utc_now())
         application["decided_by"] = str(user.get("sub") or "")
@@ -7004,6 +7065,22 @@ async def complete_my_guest_attendance(
         str(payload.get("confirmation_code") or ""),
     )
     return {"success": True, "attendance": attendance}
+
+
+@app.post("/app-api/me/order-assignment/{order_id:path}")
+async def decide_my_order_assignment(
+    order_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    user = await authenticated_user(authorization)
+    payload = await bounded_json_payload(request, max_bytes=1024)
+    revision = payload.get("revision")
+    accepted = payload.get("accepted")
+    if set(payload) != {"revision", "accepted"} or not isinstance(revision, str) or not isinstance(accepted, bool):
+        raise HTTPException(422, "Укажите версию назначения и решение")
+    order = await asyncio.to_thread(decide_worker_assignment_atomically, order_id, user, revision, accepted)
+    return {"success": True, "order": order}
 
 
 @app.post("/app-api/me/order-changes/{order_id:path}")
