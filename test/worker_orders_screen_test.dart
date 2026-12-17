@@ -55,6 +55,38 @@ void main() {
     });
   }
 
+  testWidgets('changed conditions show both decisions and the description diff', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildGpmTheme(),
+        home: const WorkerOrderDetailsScreen(
+          order: {
+            'id': 'changed-order',
+            'title': 'Заявка на смену',
+            'status': 'IN_PROCESS',
+            'worker_application_status': 'APPROVED',
+            'is_assigned_to_worker': true,
+            'worker_order_change': {
+              'revision': 'new-revision',
+              'changes': [
+                {'field': 'description', 'before': 'Разгрузка', 'after': 'Перенос коробок'},
+              ],
+            },
+          },
+        ),
+      ),
+    );
+    expect(find.text('Логист изменил заявку'), findsOneWidget);
+    expect(find.text('Было: Разгрузка'), findsOneWidget);
+    expect(find.text('Стало: Перенос коробок'), findsOneWidget);
+    expect(find.text('Принять изменения'), findsOneWidget);
+    await tester.tap(find.text('Отклонить изменения'));
+    await tester.pumpAndSettle();
+    expect(find.text('Вы откажетесь от заявки. Рейтинг сохранится.'), findsOneWidget);
+  });
+
   testWidgets('worker order details hide the citizenship requirement', (
     tester,
   ) async {

@@ -1671,15 +1671,31 @@ class GpmApiService {
     }
   }
 
+  Future<Map<String, dynamic>> decideOrderChanges({
+    required String orderId,
+    required String revision,
+    required bool accepted,
+  }) async {
+    return _authenticatedJsonRequest(
+      '/app-api/me/order-changes/${Uri.encodeComponent(orderId)}',
+      method: 'POST',
+      body: {'revision': revision, 'accepted': accepted},
+    );
+  }
+
   Future<Map<String, dynamic>> applyToOrder({
     required String orderId,
     required String workerId,
     required String workerName,
+    String? termsRevision,
   }) async {
     if (isApiMode) {
       try {
+        final revision = termsRevision == null
+            ? ''
+            : '?terms_revision=${Uri.encodeQueryComponent(termsRevision)}';
         final response = await _authenticatedJsonRequest(
-          '/app-api/me/orders/${Uri.encodeComponent(orderId)}/applications',
+          '/app-api/me/orders/${Uri.encodeComponent(orderId)}/applications$revision',
           method: 'POST',
         );
         await _syncAppPublishedOrders();
