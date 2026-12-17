@@ -22,8 +22,8 @@ from uuid import UUID, uuid4
 import yaml
 
 from app import crm_logist_ids, worker_payouts, worker_ratings
-from app import assignment_confirmation, crew_storage, crew_flow, crew_confirmation, crew_routes, order_changes
-from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
+from app import assignment_confirmation, crew_storage, crew_flow, crew_confirmation, crew_routes, order_changes, order_push
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 
@@ -4151,10 +4151,10 @@ def attendance_already_started(connection, order):
     )
 
 
-def register_worker_terms_edit(connection, order, patch):
+def register_worker_terms_edit(connection, order, patch) -> bool:
     previous = order_changes.altered_terms(order, patch)
     if not previous or order.get("status") == "NEW":
-        return
+        return False
     order_id = str(order["id"])
     now = crew_storage.stamp()
     active_collection = crew_storage.one(
@@ -4184,6 +4184,7 @@ def register_worker_terms_edit(connection, order, patch):
         f"UPDATE {crew_storage.MEMBERS} SET status='expired' WHERE order_id=? AND status='issued'",
         (order_id,),
     )
+    return True
 
 
 def patch_order_atomically(
@@ -4192,6 +4193,7 @@ def patch_order_atomically(
     *,
     actor: dict[str, Any] | None,
     integration: bool,
+    background_tasks: BackgroundTasks | None = None,
 ) -> dict[str, Any]:
     if order_id.startswith("gpm-review-"):
         from app.order_resubmission import patch_copy
@@ -4230,8 +4232,10 @@ def patch_order_atomically(
             and current_status == "PROCESSED"
             and target_status == "IN_PROCESS"
         )
-        if actor is not None and actor.get("role") == "logist":
-            register_worker_terms_edit(connection, order, normalized_patch)
+        terms_changed = (
+            actor is not None and actor.get("role") == "logist"
+            and register_worker_terms_edit(connection, order, normalized_patch)
+        )
         if target_status in {"DONE_PENDING", "CONVERTED"} and target_status != current_status:
             for worker_id in crew_storage.assigned(order):
                 if order_changes.notice(order, worker_id):
@@ -4291,6 +4295,8 @@ def patch_order_atomically(
             )
         if is_postgres_enabled():
             connection.commit()
+    if terms_changed and background_tasks is not None:
+        background_tasks.add_task(order_push.notify_order_edit, str(order["id"]), order_changes.revision(order))
     return order
 
 
@@ -7268,10 +7274,11 @@ async def update_order(
 async def update_my_order(
     order_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     user = await authenticated_user(authorization)
-    return await update_order_payload(order_id, request, actor=user)
+    return await update_order_payload(order_id, request, actor=user, background_tasks=background_tasks)
 
 
 async def update_order_payload(
@@ -7280,6 +7287,7 @@ async def update_order_payload(
     *,
     actor: dict[str, Any] | None = None,
     integration: bool = False,
+    background_tasks: BackgroundTasks | None = None,
 ) -> dict[str, Any]:
     try:
         patch = await request.json()
@@ -7294,6 +7302,7 @@ async def update_order_payload(
         patch,
         actor=actor,
         integration=integration,
+        background_tasks=background_tasks,
     )
     return {
         "success": True,
@@ -7330,6 +7339,7 @@ async def get_company_logist_recipient(
 
 # Owner-approved crew attendance routes; feature activation is explicit.
 crew_routes.register(app)
+order_push.register(app)
 
 
 # Test-only registration exchange with TS; laboratory identities never authenticate.

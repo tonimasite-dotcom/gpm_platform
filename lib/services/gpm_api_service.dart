@@ -6,6 +6,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 
 import 'demo_storage.dart';
+import 'order_push_platform.dart';
 import '../utils/order_citizenship.dart';
 import '../utils/order_reviews.dart';
 
@@ -272,6 +273,9 @@ class GpmApiService {
 
   Future<void> logout() async {
     final accessToken = _appAccessToken.trim();
+    if (isApiMode && _appRole == 'worker') {
+      unawaited(disableOrderPush().catchError((Object _) {}));
+    }
     _clearLocalSession();
     if (!isApiMode || _appApiUrl.trim().isEmpty || accessToken.isEmpty) {
       return;
@@ -387,6 +391,21 @@ class GpmApiService {
       return decoded.map((key, value) => MapEntry(key.toString(), value));
     }
     throw StateError('Сервер вернул некорректный ответ');
+  }
+
+  Future<Map<String, dynamic>> getOrderPushSettings() =>
+      _authenticatedJsonRequest('/app-api/me/order-push');
+
+  Future<void> subscribeToOrderPush(Map<String, dynamic> subscription) async {
+    await _authenticatedJsonRequest(
+      '/app-api/me/order-push',
+      method: 'POST',
+      body: subscription,
+    );
+  }
+
+  Future<void> unsubscribeFromOrderPush() async {
+    await _authenticatedJsonRequest('/app-api/me/order-push/disable', method: 'POST');
   }
 
   Future<bool> isCompanyLogist() async =>

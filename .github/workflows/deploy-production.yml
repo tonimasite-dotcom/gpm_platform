@@ -261,6 +261,16 @@ jobs:
           test "$(stat -c %U "$PREVIEW_DIR")" = "$API_USER"
           test "$(stat -c %a "$PREVIEW_DIR")" = 700
 
+          # The order push store and signing key belong to this GPM API only.
+          PUSH_STATE=/opt/gpm/order-push
+          test ! -L "$PUSH_STATE"
+          if [ ! -d "$PUSH_STATE" ]; then
+            install -d -m 700 -o "$API_USER" -g "$API_GROUP" "$PUSH_STATE"
+          fi
+          test "$(stat -c %U "$PUSH_STATE")" = "$API_USER"
+          test "$(stat -c %a "$PUSH_STATE")" = 700
+          runuser -u "$API_USER" -- "$NEW_VENV/bin/python" -m app.order_push
+
           # One-time-per-account backfill: assigns L#/C# actor codes (used by
           # the new order-numbering scheme) to any logist/client account that
           # doesn't have one yet, ordered by registration date. Idempotent

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../main.dart' show gpmApi;
 import '../../services/gpm_api_service.dart';
+import '../../services/order_push_platform.dart';
 import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
 import '../../widgets/context_help.dart';
@@ -13,12 +14,18 @@ import '../../utils/order_citizenship.dart';
 import '../attendance/order_attendance.dart';
 import '../../widgets/adaptive_buttons.dart';
 import '../../widgets/order_address_link.dart';
+import 'worker_order_push_button.dart';
 import 'worker_referral_promo.dart';
 
 class WorkerOrdersScreen extends StatefulWidget {
-  const WorkerOrdersScreen({super.key, this.onPendingChangesCount});
+  const WorkerOrdersScreen({
+    super.key,
+    this.onPendingChangesCount,
+    this.initialOrderChangeId,
+  });
 
   final ValueChanged<int>? onPendingChangesCount;
+  final String? initialOrderChangeId;
 
   @override
   State<WorkerOrdersScreen> createState() => _WorkerOrdersScreenState();
@@ -34,10 +41,12 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
   final _snapshot = ValueNotifier<List<Map<String, dynamic>>>([]);
   Timer? _poll;
   Future<void>? _loading;
+  String? _linkedOrderId;
 
   @override
   void initState() {
     super.initState();
+    _linkedOrderId = widget.initialOrderChangeId ?? takeOrderChangeLink();
     loadOrders();
     if (gpmApi.isApiMode) {
       _poll = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -78,6 +87,13 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
       if (previousCount != pendingResponses.length) {
         widget.onPendingChangesCount?.call(pendingResponses.length);
       }
+      final linkedOrderId = _linkedOrderId;
+      if (linkedOrderId != null) {
+        _linkedOrderId = null;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_openLinkedOrder(linkedOrderId));
+        });
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => isLoading = false);
@@ -112,12 +128,28 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
       ),
     );
     if (!mounted || selected == null) return;
+    await _openOrderDetails(selected);
+  }
+
+  Future<void> _openLinkedOrder(String id) async {
+    for (final order in _snapshot.value) {
+      if (order['id'].toString() == id) {
+        await _openOrderDetails(order);
+        return;
+      }
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Заявка больше недоступна')),
+    );
+  }
+
+  Future<void> _openOrderDetails(Map<String, dynamic> order) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => WorkerOrderDetailsScreen(order: selected, snapshot: _snapshot),
+        builder: (_) => WorkerOrderDetailsScreen(order: order, snapshot: _snapshot),
       ),
     );
-    await loadOrders();
+    if (mounted) await loadOrders();
   }
 
   bool _isAvailableForWorker(Map<String, dynamic> order) {
@@ -179,6 +211,7 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
       length: 3,
       child: Column(
         children: [
+          const WorkerOrderPushButton(),
           if (pendingResponses.isNotEmpty)
             Semantics(
               liveRegion: true,
@@ -783,11 +816,11 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
                 children: [
                   OutlinedButton(
                     onPressed: isApplying ? null : () => _respondToOrder(revision, false),
-                    child: const Text('Отклонить изменения'),
+                    child: const Text('Отклонить'),
                   ),
                   FilledButton(
                     onPressed: isApplying ? null : () => _respondToOrder(revision, true),
-                    child: const Text('Принять изменения'),
+                    child: const Text('Принять'),
                   ),
                 ],
               )
