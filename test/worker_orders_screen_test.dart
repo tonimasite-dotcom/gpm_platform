@@ -30,8 +30,50 @@ class _CitizenshipApi extends GpmApiService {
   ];
 }
 
+class _OrderPushApi extends GpmApiService {
+  @override
+  Future<List<Map<String, dynamic>>> getOrdersForWorker(String workerId) async => [
+    for (final id in ['OTHER/108', 'PUSH/108'])
+      {
+        'id': id,
+        'title': 'Заявка $id',
+        'status': 'IN_PROCESS',
+        'is_assigned_to_worker': true,
+        'scheduled_at': '2050-12-01T10:00:00+03:00',
+        'worker_order_change': {
+          'revision': 'current',
+          'changes': [
+            {'field': 'description', 'before': 'Разгрузка', 'after': 'Подъем коробок'},
+          ],
+        },
+      },
+  ];
+}
+
 void main() {
   setUpAll(loadMobileTestFonts);
+
+  testWidgets('a push opens the matching current order regardless of date', (
+    tester,
+  ) async {
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
+    app.gpmApi = _OrderPushApi();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildGpmTheme(),
+        home: const Scaffold(
+          body: WorkerOrdersScreen(initialOrderChangeId: 'PUSH/108'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Заявка № PUSH/108'), findsOneWidget);
+    expect(find.text('Заявка № OTHER/108'), findsNothing);
+    expect(find.text('Было: Разгрузка'), findsOneWidget);
+    expect(find.text('Стало: Подъем коробок'), findsOneWidget);
+    expect(find.text('Принять'), findsOneWidget);
+    expect(find.text('Отклонить'), findsOneWidget);
+  });
   for (final isRussian in [true, false]) {
     testWidgets('demo citizenship list matches server rules: RF=$isRussian', (
       tester,
@@ -106,8 +148,8 @@ void main() {
     expect(find.text('Логист изменил заявку'), findsOneWidget);
     expect(find.text('Было: Разгрузка'), findsOneWidget);
     expect(find.text('Стало: Перенос коробок'), findsOneWidget);
-    expect(find.text('Принять изменения'), findsOneWidget);
-    await tester.tap(find.text('Отклонить изменения'));
+    expect(find.text('Принять'), findsOneWidget);
+    await tester.tap(find.text('Отклонить'));
     await tester.pumpAndSettle();
     expect(find.text('Вы откажетесь от заявки. Рейтинг сохранится.'), findsOneWidget);
   });

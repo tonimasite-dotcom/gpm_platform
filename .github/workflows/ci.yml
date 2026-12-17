@@ -92,6 +92,9 @@ jobs:
         run: |
           printf '%s\n' 'GPM_APP_MODE=demo' > .env
 
+      - name: Validate Web Push notification routing
+        run: node --test test/order_push_service_worker.test.cjs
+
       - name: Validate Flutter application
         run: |
           flutter pub get

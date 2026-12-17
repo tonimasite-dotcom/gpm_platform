@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 
 from app import account_invite_cli
 from app import app_orders_api as api
@@ -578,10 +578,18 @@ class ActiveApiTests(unittest.TestCase):
             )
             api.save_order(order)
             order_id = order["id"]
+            push = BackgroundTasks()
             first = api.patch_order_atomically(
                 order_id, {"description": "Новое описание", "city": "Казань"},
-                actor=logist, integration=False,
+                actor=logist, integration=False, background_tasks=push,
             )
+            api.patch_order_atomically(
+                order_id, {"description": "Новое описание", "city": "Казань"},
+                actor=logist, integration=False, background_tasks=push,
+            )
+            self.assertEqual(len(push.tasks), 1)
+            self.assertIs(push.tasks[0].func, api.order_push.notify_order_edit)
+            self.assertEqual(push.tasks[0].args, (order_id, api.order_changes.revision(first)))
             for actor in (worker, applicant):
                 visible = api.orders_for_user([first], actor, profile={})[0]
                 self.assertEqual(visible["worker_order_change"]["changes"], [

@@ -15,6 +15,7 @@ import tarfile
 
 ROOT = Path('/opt/gpm/gpm_platform')
 FRONT = Path('/var/www/gpm-app')
+ORDER_PUSH = Path('/opt/gpm/order-push')
 BASES = {'backend': Path('/opt/gpm/backups/managed-v1'),
          'frontend': Path('/opt/gpm/front-backups/managed-v1')}
 
@@ -159,6 +160,26 @@ def snapshot_registration_preview(raw):
     return {'registration_preview_counts': counts}
 
 
+def snapshot_order_push(raw):
+    source = ORDER_PUSH / 'subscriptions.sqlite3'
+    key = ORDER_PUSH / 'vapid.pem'
+    if not ORDER_PUSH.exists():
+        return {}
+    if ORDER_PUSH.resolve() != ORDER_PUSH or any(
+        not path.is_file() or path.is_symlink() for path in (source, key)
+    ):
+        raise RuntimeError('Unexpected order push storage')
+    output = raw / 'order-push.sqlite3'
+    with sqlite3.connect(source.as_uri() + '?mode=ro', uri=True, timeout=15) as live:
+        with sqlite3.connect(output) as copied:
+            live.backup(copied, pages=256, sleep=0.05)
+            if copied.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                raise RuntimeError('Order push snapshot integrity check failed')
+            count = copied.execute('SELECT count(*) FROM worker_subscriptions').fetchone()[0]
+    os.chmod(output, 0o600)
+    return {'order_push_subscriptions': count}
+
+
 def create_backup(component,run_id,recipient,age_binary):
     os.umask(0o077)
     validate_run(run_id)
@@ -184,6 +205,7 @@ def create_backup(component,run_id,recipient,age_binary):
             details,uploads = backend_dump(raw)
             manifest.update(details)
             manifest.update(snapshot_registration_preview(raw))
+            manifest.update(snapshot_order_push(raw))
             checked(['git','bundle','create',str(raw/'repository.bundle'),'--all'],raw/'private-diagnostics.log',cwd=ROOT,timeout=120)
         stage='archive-files'
         with tarfile.open(payload,'w:gz',dereference=False) as archive:
@@ -196,6 +218,8 @@ def create_backup(component,run_id,recipient,age_binary):
                         add_path(archive,child,'repository/'+child.name,manifest['files'])
                 add_path(archive,uploads,'filesystem'+str(uploads),manifest['files'])
                 config_paths = [Path('/root/gpm-app-env')]
+                if 'order_push_subscriptions' in manifest:
+                    config_paths.append(ORDER_PUSH / 'vapid.pem')
                 for optional in ['/root/gpm-app-login.txt','/etc/systemd/system/gpm-app-api.service']:
                     if Path(optional).is_file():config_paths.append(Path(optional))
                 dropins=Path('/etc/systemd/system/gpm-app-api.service.d')

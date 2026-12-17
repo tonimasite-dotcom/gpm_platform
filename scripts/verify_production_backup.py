@@ -50,9 +50,13 @@ def inspect_tar(path, dump_destination=None):
                 raise ValueError('Unsupported archive entry')
             digest = hashlib.sha256()
             count = 0
-            output_path = dump_destination if member.name == 'backup/database.dump' else (
-                dump_destination.with_name('registration-preview.sqlite3')
-                if dump_destination and member.name == 'backup/registration-preview.sqlite3' else None)
+            output_path = None
+            if dump_destination and member.name == 'backup/database.dump':
+                output_path = dump_destination
+            elif dump_destination and member.name in {
+                'backup/registration-preview.sqlite3', 'backup/order-push.sqlite3',
+            }:
+                output_path = dump_destination.with_name(PurePosixPath(member.name).name)
             output = output_path.open('wb') if output_path else None
             try:
                 with archive.extractfile(member) as source:
@@ -81,6 +85,16 @@ def inspect_tar(path, dump_destination=None):
                     if db.execute('SELECT count(*) FROM ' + name).fetchone()[0] != counts[name]:
                         raise ValueError('Preview snapshot row count differs')
             manifest['registration_preview_verified'] = True
+        push_count = manifest.get('order_push_subscriptions')
+        if push_count is not None and dump_destination:
+            snapshot = dump_destination.with_name('order-push.sqlite3')
+            if not snapshot.is_file() or 'filesystem/opt/gpm/order-push/vapid.pem' not in actual:
+                raise ValueError('Order push state or signing key is missing')
+            with sqlite3.connect(snapshot.as_uri() + '?mode=ro', uri=True) as db:
+                if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                    raise ValueError('Order push database is not recoverable')
+                if db.execute('SELECT count(*) FROM worker_subscriptions').fetchone()[0] != push_count:
+                    raise ValueError('Order push snapshot row count differs')
     return manifest
 
 def restore_and_compare(dump, manifest):
