@@ -346,6 +346,30 @@ class ActiveApiTests(unittest.TestCase):
 
         self.assertEqual([item["id"] for item in visible], ["ORDER-1"])
 
+    def test_public_worker_provides_only_confirmed_document_flags(self) -> None:
+        worker = {
+            "id": "worker-1",
+            "identity_status": "verified",
+            "npd_status": "pending",
+            "passport": "private",
+            "inn": "private",
+            "phone_number": "private",
+            "identity_rejection_reason": "private",
+        }
+        order = {
+            "applications": [{"worker_id": "worker-1"}],
+            "assigned_worker_ids": ["worker-1"],
+        }
+        with patch.object(api, "worker_summary", return_value=worker):
+            visible = api.enrich_order_worker_profiles([order])[0]
+        public = {"id": "worker-1", "passport_verified": True, "self_employed_verified": False}
+        self.assertEqual(visible["applications"][0]["worker"], public)
+        self.assertEqual(visible["assigned_workers"][0], public)
+        self.assertEqual(
+            api.public_order_worker({"identity_status": "rejected", "npd_status": "verified"}),
+            {"passport_verified": False, "self_employed_verified": True},
+        )
+
     def test_logist_only_sees_own_orders(self) -> None:
         assigned_payload = sample_payload()
         assigned_payload["logist_phone"] = "+7 900 111-22-33"

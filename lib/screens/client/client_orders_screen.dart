@@ -12,6 +12,11 @@ import '../orders/client_order_sort_sheet.dart';
 import '../attendance/order_attendance.dart';
 import '../orders/order_draft_edit_screen.dart';
 
+Map<String, dynamic> _applicationWorker(Map<String, dynamic> application) {
+  final worker = application['worker'];
+  return worker is Map ? Map<String, dynamic>.from(worker) : {};
+}
+
 class ClientOrdersScreen extends StatefulWidget {
   const ClientOrdersScreen({super.key});
 
@@ -431,8 +436,9 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                     'Назначенные исполнители',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
-                  for (final application in assignedApplications)
-                    Card(
+                  ...assignedApplications.map((application) {
+                    final worker = _applicationWorker(application);
+                    return Card(
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Column(
@@ -443,13 +449,8 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                                   'Исполнитель',
                             ),
                             const SizedBox(height: 4),
-                            WorkerPublicRating(
-                              worker: application['worker'] is Map
-                                  ? Map<String, dynamic>.from(
-                                      application['worker'] as Map,
-                                    )
-                                  : {},
-                            ),
+                            WorkerVerificationBadges(worker: worker),
+                            WorkerPublicRating(worker: worker),
                             if (status == 'DONE_PENDING' && canRateWorkers)
                               if (unrated.contains(application['worker_id'].toString()))
                                 OutlinedButton(
@@ -467,7 +468,8 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                           ],
                         ),
                       ),
-                    ),
+                    );
+                  }),
                 ],
                 if (applications.isNotEmpty) ...[
                   const SizedBox(height: 24),
@@ -477,6 +479,7 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                   ),
                   const SizedBox(height: 8),
                   ...applications.map((application) {
+                    final worker = _applicationWorker(application);
                     final applicationId = application['id']?.toString() ?? '';
                     final workerName =
                         application['worker_name']?.toString() ?? 'Исполнитель';
@@ -489,13 +492,8 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                           children: [
                             Text(workerName),
                             const SizedBox(height: 4),
-                            WorkerPublicRating(
-                              worker: application['worker'] is Map
-                                  ? Map<String, dynamic>.from(
-                                      application['worker'] as Map,
-                                    )
-                                  : {},
-                            ),
+                            WorkerVerificationBadges(worker: worker),
+                            WorkerPublicRating(worker: worker),
                             const SizedBox(height: 8),
                             GpmActionButtons(
                               children: [

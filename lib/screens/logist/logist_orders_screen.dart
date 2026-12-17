@@ -1350,8 +1350,10 @@ class _ApplicationCard extends StatelessWidget {
                 'Гражданство и тип занятости',
                 style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
-            ] else
+            ] else ...[
+              WorkerVerificationBadges(worker: worker),
               WorkerPublicRating(worker: worker),
+            ],
             if (isPending) ...[
               const SizedBox(height: 12),
               GpmActionButtons(

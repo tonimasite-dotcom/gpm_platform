@@ -57,6 +57,36 @@ String workerRatingResultLabel(Object? result) => result == 'void'
     ? 'Оценка аннулирована'
     : workerResultLabels[result] ?? 'Оценка сохранена';
 
+class WorkerVerificationBadges extends StatelessWidget {
+  const WorkerVerificationBadges({super.key, required this.worker});
+
+  final Map<String, dynamic> worker;
+
+  @override
+  Widget build(BuildContext context) {
+    final passport = worker['passport_verified'] == true;
+    final selfEmployed = worker['self_employed_verified'] == true;
+    if (!passport && !selfEmployed) return const SizedBox.shrink();
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        if (passport)
+          const Chip(
+            visualDensity: VisualDensity.compact,
+            label: Text('Паспорт подтвержден'),
+          ),
+        if (selfEmployed)
+          const Chip(
+            visualDensity: VisualDensity.compact,
+            label: Text('Самозанятый'),
+          ),
+      ],
+    );
+  }
+}
+
 class WorkerPublicRating extends StatelessWidget {
   const WorkerPublicRating({super.key, required this.worker});
   final Map<String, dynamic> worker;
