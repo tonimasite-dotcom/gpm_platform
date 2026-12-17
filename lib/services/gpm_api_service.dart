@@ -1671,6 +1671,18 @@ class GpmApiService {
     }
   }
 
+  Future<Map<String, dynamic>> decideOrderAssignment({
+    required String orderId,
+    required String revision,
+    required bool accepted,
+  }) {
+    return _authenticatedJsonRequest(
+      '/app-api/me/order-assignment/${Uri.encodeComponent(orderId)}',
+      method: 'POST',
+      body: {'revision': revision, 'accepted': accepted},
+    );
+  }
+
   Future<Map<String, dynamic>> decideOrderChanges({
     required String orderId,
     required String revision,

@@ -5,12 +5,13 @@ from datetime import timedelta
 
 from fastapi import HTTPException
 
-from app import crew_storage as s, order_changes
+from app import assignment_confirmation, crew_storage as s, order_changes
 
 
 def _member(connection, order, worker_id, action, location, *, session_id=None, scanner=None):
     order_id = str(order["id"])
     order_changes.require_review(order, worker_id)
+    assignment_confirmation.require_confirmed(order, worker_id)
     if not s.eligible(connection, order_id, worker_id, action):
         raise HTTPException(409, "Это действие для исполнителя сейчас недоступно")
     existing = s.one(connection, f"""SELECT evidence_id FROM {s.MEMBERS}
@@ -74,6 +75,8 @@ def _start(connection, order, user, action, location):
     for worker_id in s.assigned(order):
         if order_changes.notice(order, worker_id):
             raise HTTPException(409, "Назначенные исполнители еще не ответили на изменения")
+        if assignment_confirmation.pending(order, worker_id):
+            raise HTTPException(409, "Назначенные исполнители еще не подтвердили выход")
     if not s.protected(order):
         raise HTTPException(409, "Сначала логист должен включить новый QR-табель")
     order_id = str(order["id"])
@@ -150,6 +153,7 @@ def scan(session_id, user, token, location):
         if proof["worker_account_id"] not in s.assigned(order):
             raise HTTPException(403, "Исполнитель не назначен на эту заявку")
         order_changes.require_review(order, proof["worker_account_id"])
+        assignment_confirmation.require_confirmed(order, proof["worker_account_id"])
         if not s.eligible(connection, str(order["id"]), proof["worker_account_id"], proof["action"]):
             raise HTTPException(409, "Отметка исполнителя уже изменилась")
         scanner = s.geo_evidence(location, order)

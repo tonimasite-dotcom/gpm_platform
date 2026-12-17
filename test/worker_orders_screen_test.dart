@@ -55,6 +55,31 @@ void main() {
     });
   }
 
+  testWidgets('new assignment asks whether the worker will attend', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildGpmTheme(),
+        home: const WorkerOrderDetailsScreen(
+          order: {
+            'id': 'new-assignment',
+            'title': 'Заявка на смену',
+            'status': 'IN_PROCESS',
+            'worker_application_status': 'APPROVED',
+            'is_assigned_to_worker': true,
+            'worker_assignment_confirmation': {'revision': 'assignment-revision'},
+          },
+        ),
+      ),
+    );
+    expect(find.text('Вы назначены на заявку. Подтвердите выход.'), findsOneWidget);
+    expect(find.text('Буду'), findsOneWidget);
+    await tester.tap(find.text('Не буду'));
+    await tester.pumpAndSettle();
+    expect(find.text('Назначение будет снято. Логист увидит ваш отказ.'), findsOneWidget);
+  });
+
   testWidgets('changed conditions show both decisions and the description diff', (
     tester,
   ) async {
