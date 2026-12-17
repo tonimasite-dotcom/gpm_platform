@@ -9,6 +9,7 @@ import '../../services/demo_storage.dart';
 import '../../services/gpm_api_service.dart';
 import '../../theme/gpm_theme.dart';
 import '../../utils/date_time_input_formatters.dart';
+import '../../utils/order_schedule_validation.dart';
 
 class ClientCreateOrderScreen extends StatefulWidget {
   final bool publishImmediately;
@@ -358,14 +359,7 @@ class _ClientCreateOrderScreenState extends State<ClientCreateOrderScreen> {
     final scheduledAt = _parseScheduledAt();
     if (scheduledAt == null) return null;
 
-    final now = DateTime.now();
-    if (scheduledAt.isBefore(now.add(const Duration(minutes: 30)))) {
-      return 'Выберите дату и время минимум через 30 минут';
-    }
-    if (scheduledAt.isAfter(now.add(const Duration(days: 365)))) {
-      return 'Заказ можно запланировать максимум на 1 год вперед';
-    }
-    return null;
+    return validateOrderStart(scheduledAt);
   }
 
   String _buildDescription() {
@@ -651,6 +645,7 @@ class _ClientCreateOrderScreenState extends State<ClientCreateOrderScreen> {
                             labelText: 'Время',
                             hintText: '14:30',
                             prefixIcon: Icon(Icons.schedule),
+                            errorMaxLines: 3,
                           ),
                           validator: _validateTime,
                         ),
@@ -660,7 +655,7 @@ class _ClientCreateOrderScreenState extends State<ClientCreateOrderScreen> {
                   const SizedBox(height: 8),
                   Text(
                     'Формат: дата ДД.ММ.ГГГГ, время 24 часа. '
-                    'Не раньше чем через 30 минут и не позже чем через год.',
+                    'Начало не раньше чем через 1 час.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),

@@ -62,6 +62,47 @@ def sample_payload(*, source: str = "external") -> dict:
 
 
 class ActiveApiTests(unittest.TestCase):
+    def test_application_order_start_on_create_and_draft_edit(self) -> None:
+        now = datetime(2026, 12, 17, 10, 0, tzinfo=api.MOSCOW_TZ)
+        actor = {"sub": "client-1", "role": "client"}
+        draft = api.normalize_external_order(
+            sample_payload(source="manual"), created_by="client-1", created_by_role="client",
+        )
+        cases = (
+            (timedelta(days=-1), "Дата и время уже прошли. Укажите новые."),
+            (timedelta(0), "Дата и время уже прошли. Укажите новые."),
+            (timedelta(minutes=59), "Выберите время не раньше чем через час."),
+            (timedelta(hours=1), None),
+            (timedelta(days=400), None),
+        )
+        with _frozen_moscow_datetime(2026, 12, 17, 10, 0):
+            for delay, message in cases:
+                with self.subTest(delay=delay):
+                    starts_at = (now + delay).isoformat()
+                    payload = sample_payload(source="manual")
+                    payload["order_data"]["completion_date"]["date"] = starts_at
+                    if message is None:
+                        created = api.normalize_external_order(
+                            payload, created_by="client-1", created_by_role="client",
+                        )
+                        edited = api.validate_order_patch(
+                            draft, {"scheduled_at": starts_at}, actor=actor, integration=False,
+                        )
+                        self.assertEqual(created["scheduled_at"], starts_at)
+                        self.assertEqual(edited["scheduled_at"], starts_at)
+                    else:
+                        with self.assertRaises(ValueError) as create_error:
+                            api.normalize_external_order(
+                                payload, created_by="client-1", created_by_role="client",
+                            )
+                        self.assertEqual(str(create_error.exception), message)
+                        with self.assertRaises(HTTPException) as edit_error:
+                            api.validate_order_patch(
+                                draft, {"scheduled_at": starts_at}, actor=actor, integration=False,
+                            )
+                        self.assertEqual(edit_error.exception.status_code, 422)
+                        self.assertEqual(edit_error.exception.detail, message)
+
     def test_order_routes_accept_crm_numbers_with_slashes(self) -> None:
         cases = (
             ("/app-api/me/orders/{order_id:path}", "/app-api/me/orders/033/25"),
