@@ -411,7 +411,7 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
                 const SizedBox(height: 12),
                 Text(data['setup_message'].toString()),
               ],
-              if (isLogist &&
+              if (data['manual_enable_allowed'] == true &&
                   data['setup_required'] == true &&
                   data['leader_in_crm'] != true) ...[
                 const SizedBox(height: 12),

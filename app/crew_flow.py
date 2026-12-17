@@ -306,6 +306,13 @@ def session_view(connection, session, user):
                 connection, f"SELECT * FROM {s.MEMBERS} WHERE session_id=? ORDER BY collected_at", (session["session_id"],))]}
 
 
+def _can_enable_order_manually(connection, user):
+    return (
+        user.get("role") == "logist"
+        and s.api().crm_logist_ids.for_account(connection, s.actor(user)) is None
+    )
+
+
 def state(order_id, user):
     with s.transaction() as connection:
         order = s.load_order(connection, order_id, user)
@@ -336,6 +343,7 @@ def state(order_id, user):
         return {"enabled": True, "setup_required": not s.protected(order), "paused": not s.enabled() or bool(order.get("crew_leader_sync_blocked")), "role": role, "is_leader": is_leader,
                 "mode": "solo" if len(assigned) == 1 else "crew", "leader_account_id": leader_id,
                 "leader_name": leader_name, "leader_in_crm": order.get("source_instance") == s.api().CRM_SYNC_INSTANCE,
+                "manual_enable_allowed": _can_enable_order_manually(connection, user),
                 "roster": roster, "proofs": [proof_view(connection, p, private=role=="logist") for p in visible] if role!="client" else [],
                 "session": session_view(connection, session, user) if session else None,
                 "leader_sync_managed": bool(order.get("crew_leader_sync_managed")),
@@ -346,6 +354,8 @@ def enable_order(order_id, user):
     s.require_enabled()
     with s.transaction() as connection:
         order = s.load_order(connection, order_id, user, owner=True)
+        if not _can_enable_order_manually(connection, user):
+            raise HTTPException(403, "Для логистов Джи Пи Эм ручное включение QR-табеля недоступно")
         s.require_open(order)
         if s.protected(order):
             return {"success": True}
