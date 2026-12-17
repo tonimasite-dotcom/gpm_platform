@@ -216,6 +216,19 @@ class GpmAppOrderSync
                             'order_id' => $order->id, 'fields' => $next['conflicts'],
                         ]);
                     }
+                    if (filter_var(env('GPM_TS_ASSIGNMENT_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN)) {
+                        try {
+                            (new GpmCrewAssignmentSync)->sync($order);
+                        } catch (\DomainException $error) {
+                            Log::warning('Передача назначений GPM отложена', [
+                                'order_id' => $order->id, 'reason' => $error->getMessage(),
+                            ]);
+                        } catch (\Throwable $error) {
+                            Log::warning('Передача назначений GPM отложена', [
+                                'order_id' => $order->id, 'error_type' => get_class($error),
+                            ]);
+                        }
+                    }
                 }
                 return true;
             });

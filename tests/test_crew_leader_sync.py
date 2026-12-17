@@ -74,6 +74,44 @@ class HeadlessLeaderTests(unittest.TestCase):
         self.error(403,bridge.sync,self.order["id"],{**self.payload,"sender_crm_id":"#2"})
         self.error(422,bridge.sync,self.order["id"],{**self.payload,"worker_account_id":"leader"})
 
+    def test_ts_assignment_plan_exports_only_confirmed_linked_applicants(self):
+        from app import crew_confirmation
+
+        payload = {key: value for key, value in self.payload.items() if key != "leader"}
+        payload["operation"] = "assignment-plan"
+        with self.db() as connection:
+            order = api.read_order_in_connection(connection, self.order["id"], for_update=True)
+            order["applications"] = [
+                {"id": "appointed", "worker_id": "leader", "status": "APPROVED"},
+                {"id": "waiting", "worker_id": "member", "status": "PENDING"},
+                {"id": "not-assigned", "worker_id": "late", "status": "APPROVED"},
+            ]
+            api.write_order_in_connection(connection, order)
+
+        self.error(503, crew_confirmation.assignment_plan, order["id"], payload)
+        with patch.dict(os.environ, {"GPM_TS_ASSIGNMENT_PLAN_ENABLED": "true"}):
+            self.error(403, crew_confirmation.assignment_plan, order["id"],
+                       {**payload, "source_instance": "https://main.invalid"})
+            self.error(403, crew_confirmation.assignment_plan, order["id"],
+                       {**payload, "sender_crm_id": "#2"})
+            missing = crew_confirmation.assignment_plan(order["id"], payload)
+            self.assertFalse(missing["ready"])
+            self.assertEqual(missing["missing_links"], 1)
+            self.assertEqual(missing["add_crm_worker_ids"], [])
+
+            with self.db() as connection:
+                for crm_id, worker_id in (("101", "leader"), ("102", "member"), ("103", "late")):
+                    s.query(connection, f"""INSERT INTO {s.LINKS}
+                        (source_instance,crm_worker_id,worker_account_id,linked_by,linked_at)
+                        VALUES (?,?,?,?,?)""",
+                        (api.CRM_SYNC_INSTANCE, crm_id, worker_id, "logist", s.stamp()))
+            before = api.get_order(order["id"])
+            plan = crew_confirmation.assignment_plan(order["id"], payload)
+            self.assertTrue(plan["ready"])
+            self.assertEqual(plan["add_crm_worker_ids"], ["101"])
+            self.assertEqual(plan, crew_confirmation.assignment_plan(order["id"], payload))
+            self.assertEqual(before, api.get_order(order["id"]))
+
     def test_existing_incompatible_identity_is_never_relinked(self):
         with self.db() as c:
             s.query(c,f"INSERT INTO {s.LINKS}(source_instance,crm_worker_id,worker_account_id,linked_by,linked_at) VALUES (?,?,?,?,?)",

@@ -135,6 +135,50 @@ def crm_actor(connection, order, payload):
     return user
 
 
+def assignment_plan(order_id, payload):
+    if str(s.api().get_setting("GPM_TS_ASSIGNMENT_PLAN_ENABLED", "false")).lower() != "true":
+        raise HTTPException(503, "Передача назначений в TS отключена")
+    if set(payload) != {"operation", "source_instance", "sender_crm_id"}:
+        raise HTTPException(422, "Некорректный запрос состава")
+    with s.transaction() as connection:
+        order = s.api().read_order_in_connection(connection, order_id, for_update=True)
+        if order is None:
+            raise HTTPException(404, "Заявка не найдена")
+        crm_actor(connection, order, payload)
+        s.require_open(order)
+        assigned = set(s.assigned(order))
+        approved = {
+            str(application.get("worker_id"))
+            for application in order.get("applications") or []
+            if isinstance(application, dict) and application.get("status") == "APPROVED"
+        }
+        accepted = sorted(
+            worker_id for worker_id in assigned & approved
+            if not s.api().order_changes.notice(order, worker_id)
+        )
+        mapped = {}
+        if accepted:
+            placeholders = ",".join("?" for _ in accepted)
+            rows = s.query(
+                connection,
+                f"""SELECT links.worker_account_id, links.crm_worker_id FROM {s.LINKS} AS links
+                    JOIN {s.api().ACCOUNTS_TABLE_NAME} AS accounts ON accounts.account_id=links.worker_account_id
+                    WHERE links.source_instance=? AND accounts.role='worker' AND accounts.is_active
+                      AND links.worker_account_id IN ({placeholders})""",
+                (s.api().CRM_SYNC_INSTANCE, *accepted),
+            )
+            mapped = {row["worker_account_id"]: row["crm_worker_id"] for row in rows}
+        missing = len(set(accepted) - mapped.keys())
+        return {
+            "success": True,
+            "ready": missing == 0,
+            "crm_order_number": str(order["external_order_id"]),
+            "add_crm_worker_ids": sorted(mapped.values()) if not missing else [],
+            "missing_links": missing,
+            "reason": "Свяжите с TS карточки назначенных исполнителей" if missing else "",
+        }
+
+
 def link_worker(order_id, payload):
     s.require_enabled()
     crm_id = str(payload.get("crm_worker_id") or "")
