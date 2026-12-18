@@ -1,0 +1,270 @@
+--- a/app/Services/Gpm/GpmWorkerVerification.php
++++ b/app/Services/Gpm/GpmWorkerVerification.php
+@@ -3,6 +3,7 @@
+ namespace App\Services\Gpm;
+ 
+ use App\Models\User;
++use Illuminate\Support\Facades\DB;
+ use Illuminate\Support\Facades\Validator;
+ use Illuminate\Validation\Rule;
+ use RuntimeException;
+@@ -11,13 +12,25 @@
+ {
+     public const DIRECTORY = 'app/gpm-worker-verifications';
+     public const TOKEN_FILE = self::DIRECTORY . '/receiver-token';
++    public const ACCOUNT_PROFILE_PATTERN = '/^gpm_[a-f0-9]{64}$/D';
++    private const PROOF_CONTEXT = 'gpm-ts-worker-verification-v1';
+ 
+     private const STATUSES = ['not_submitted', 'pending', 'verified', 'rejected'];
+ 
+-    public static function statuses(int $workerId): array
++    public static function receiverToken(): ?string
++    {
++        $path = storage_path(self::TOKEN_FILE);
++        if (is_link(dirname($path)) || is_link($path) || !is_file($path) || !is_readable($path)) {
++            return null;
++        }
++        $token = trim((string) file_get_contents($path));
++        return preg_match('/^[a-f0-9]{64}$/D', $token) === 1 ? $token : null;
++    }
++
++    public static function statuses(int $workerId, ?string $phone = null): array
+     {
+         $current = self::read($workerId);
+-        if ($current === null || GpmWorkerOrigin::linkedWorkerId($current['profile_id'] ?? '') !== $workerId) {
++        if ($current === null || !self::hasCurrentLink($current, $workerId, $phone)) {
+             return ['identity_status' => null, 'npd_status' => null];
+         }
+ 
+@@ -28,6 +41,102 @@
+     }
+ 
+     public function receive(string $profileId, array $verification): array
++    {
++        $workerId = GpmWorkerOrigin::linkedWorkerId($profileId);
++        if ($workerId === null || !User::role('loader')->whereKey($workerId)->exists()) {
++            return ['result' => 'unlinked'];
++        }
++        return $this->save($workerId, $profileId, $verification);
++    }
++
++    public function receiveAccount(string $profileId, int $workerId, string $proof, array $verification, string $token): array
++    {
++        $worker = User::query()->find($workerId, ['id', 'phone', 'active']);
++        if (!$worker || !$worker->active || $worker->getRoleNames()->all() !== ['loader']) {
++            return ['result' => 'unlinked'];
++        }
++        $phone = self::phone($worker->phone);
++        if ($phone === null || !hash_equals(self::phoneProof($profileId, $workerId, $phone, $token), $proof)) {
++            return ['result' => 'unlinked'];
++        }
++
++        $directory = self::directory();
++        $guard = self::lock($directory . '/accounts.lock');
++        try {
++            $current = self::read($workerId);
++            if ($current === null) {
++                foreach (glob($directory . '/[0-9]*.json') ?: [] as $path) {
++                    $otherId = (int) basename($path, '.json');
++                    if ($otherId !== $workerId && (self::read($otherId)['profile_id'] ?? null) === $profileId) {
++                        return ['result' => 'conflict'];
++                    }
++                }
++            }
++            if (($current['phone_proof'] ?? null) !== $proof) {
++                foreach (DB::table('users')->where('id', '<>', $workerId)->whereNotNull('phone')->select('phone')->cursor() as $other) {
++                    if (self::phone($other->phone) === $phone) {
++                        return ['result' => 'conflict'];
++                    }
++                }
++            }
++
++            return $this->save($workerId, $profileId, $verification, $proof);
++        } finally {
++            fclose($guard);
++        }
++    }
++
++    private static function hasCurrentLink(array $record, int $workerId, ?string $rawPhone): bool
++    {
++        $profileId = $record['profile_id'];
++        if (!str_starts_with($profileId, 'gpm_')) {
++            return GpmWorkerOrigin::linkedWorkerId($profileId) === $workerId;
++        }
++
++        $phone = self::phone($rawPhone);
++        $token = self::receiverToken();
++        return $phone !== null && $token !== null && is_string($record['phone_proof'] ?? null)
++            && hash_equals(self::phoneProof($profileId, $workerId, $phone, $token), $record['phone_proof']);
++    }
++
++    private static function phone(?string $value): ?string
++    {
++        return GpmWorkerMatchPolicy::phone($value) ?? GpmWorkerMatchPolicy::phone($value, 'INT');
++    }
++
++    private static function phoneProof(string $profileId, int $workerId, string $phone, string $token): string
++    {
++        return hash_hmac('sha256', implode("\n", [self::PROOF_CONTEXT, $profileId, (string) $workerId, $phone]), $token);
++    }
++
++    private static function directory(): string
++    {
++        $directory = storage_path(self::DIRECTORY);
++        if (is_link($directory) || (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory))) {
++            throw new RuntimeException('Invalid TS verification directory');
++        }
++
++        return $directory;
++    }
++
++    private static function lock(string $path)
++    {
++        if (is_link($path)) {
++            throw new RuntimeException('Invalid TS verification lock');
++        }
++        $lock = fopen($path, 'c');
++        if ($lock === false) {
++            throw new RuntimeException('Cannot open TS verification lock');
++        }
++        if (!flock($lock, LOCK_EX)) {
++            fclose($lock);
++            throw new RuntimeException('Cannot lock TS verification record');
++        }
++
++        return $lock;
++    }
++
++    private function save(int $workerId, string $profileId, array $verification, ?string $phoneProof = null): array
+     {
+         $snapshot = Validator::make(['verification' => $verification], [
+             'verification' => ['required', 'array:revision,identity_status,npd_status'],
+@@ -36,32 +145,16 @@
+             'verification.npd_status' => ['present', 'nullable', 'string', Rule::in(self::STATUSES)],
+         ])->validate()['verification'];
+ 
+-        $workerId = GpmWorkerOrigin::linkedWorkerId($profileId);
+-        if ($workerId === null || !User::role('loader')->whereKey($workerId)->exists()) {
+-            return ['result' => 'unlinked'];
+-        }
+-
+-        $directory = storage_path(self::DIRECTORY);
+-        if (is_link($directory) || (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory))) {
+-            throw new RuntimeException('Invalid TS verification directory');
+-        }
+-
++
++        $directory = self::directory();
+         $path = $directory . '/' . $workerId . '.json';
+-        $lockPath = $directory . '/' . $workerId . '.lock';
+-        if (is_link($path) || is_link($lockPath)) {
++        if (is_link($path)) {
+             throw new RuntimeException('Invalid TS verification file');
+         }
+ 
+-        $lock = fopen($lockPath, 'c');
+-        if ($lock === false) {
+-            throw new RuntimeException('Cannot open TS verification lock');
+-        }
+-
++        $lock = self::lock($directory . '/' . $workerId . '.lock');
+         try {
+-            if (!flock($lock, LOCK_EX)) {
+-                throw new RuntimeException('Cannot lock TS verification record');
+-            }
+-            if (GpmWorkerOrigin::linkedWorkerId($profileId) !== $workerId) {
++            if ($phoneProof === null && GpmWorkerOrigin::linkedWorkerId($profileId) !== $workerId) {
+                 return ['result' => 'unlinked'];
+             }
+ 
+@@ -71,6 +164,9 @@
+                 'identity_status' => $snapshot['identity_status'],
+                 'npd_status' => $snapshot['npd_status'],
+             ];
++            if ($phoneProof !== null) {
++                $next['phone_proof'] = $phoneProof;
++            }
+             $current = self::read($workerId);
+             if ($current === null && file_exists($path)) {
+                 throw new RuntimeException('Cannot read the existing TS verification record');
+@@ -82,9 +178,13 @@
+                 return ['result' => 'stale', 'worker_id' => $workerId];
+             }
+             if ($current !== null && $next['revision'] === $current['revision']) {
+-                return $next === $current
+-                    ? ['result' => 'unchanged', 'worker_id' => $workerId]
+-                    : ['result' => 'conflict'];
++                if ($next === $current) {
++                    return ['result' => 'unchanged', 'worker_id' => $workerId];
++                }
++                $withoutProof = static fn (array $record): array => array_diff_key($record, ['phone_proof' => true]);
++                if ($withoutProof($next) !== $withoutProof($current)) {
++                    return ['result' => 'conflict'];
++                }
+             }
+ 
+             $this->write($path, $next);
+--- a/app/Http/Controllers/Loaders/GpmWorkerVerificationController.php
++++ b/app/Http/Controllers/Loaders/GpmWorkerVerificationController.php
+@@ -16,20 +16,34 @@
+     {
+         abort_unless(config('app.url') === GpmPreviewWorkerPolicy::INSTANCE, 404);
+ 
+-        $path = storage_path(GpmWorkerVerification::TOKEN_FILE);
+-        abort_unless(!is_link(dirname($path)) && !is_link($path) && is_file($path) && is_readable($path), 404);
+-        $token = trim((string) file_get_contents($path));
+-        abort_unless(preg_match('/^[a-f0-9]{64}$/D', $token) === 1, 404);
++        $token = GpmWorkerVerification::receiverToken();
++        abort_if($token === null, 404);
+         abort_unless(hash_equals($token, (string) $request->bearerToken()), 401);
+ 
+         abort_unless($request->isJson(), 415);
+         $event = Validator::make(['event' => $request->json()->all()], [
+-            'event' => ['required', 'array:profile_id,verification'],
+-            'event.profile_id' => ['required', 'string', 'regex:' . GpmWorkerOrigin::PROFILE_ID_PATTERN],
++            'event' => ['required', 'array:profile_id,verification,link'],
++            'event.profile_id' => ['required', 'string', 'max:68'],
+             'event.verification' => ['required', 'array'],
++            'event.link' => ['sometimes', 'required', 'array:worker_id,phone_proof'],
++            'event.link.worker_id' => ['required_with:event.link', 'integer', 'min:1', 'max:9007199254740991'],
++            'event.link.phone_proof' => ['required_with:event.link', 'string', 'regex:/^[a-f0-9]{64}$/D'],
+         ])->validate()['event'];
+ 
+-        $result = $verification->receive($event['profile_id'], $event['verification']);
++        $profileId = $event['profile_id'];
++        if (isset($event['link'])) {
++            abort_unless(preg_match(GpmWorkerVerification::ACCOUNT_PROFILE_PATTERN, $profileId) === 1, 422);
++            $result = $verification->receiveAccount(
++                $profileId,
++                (int) $event['link']['worker_id'],
++                $event['link']['phone_proof'],
++                $event['verification'],
++                $token,
++            );
++        } else {
++            abort_unless(preg_match(GpmWorkerOrigin::PROFILE_ID_PATTERN, $profileId) === 1, 422);
++            $result = $verification->receive($profileId, $event['verification']);
++        }
+         $status = match ($result['result']) {
+             'unlinked' => 404,
+             'conflict' => 409,
+--- a/app/Services/Loader/LoaderService.php
++++ b/app/Services/Loader/LoaderService.php
+@@ -111,7 +111,7 @@
+     {
+         return [
+             'loader' => $loader,
+-            'gpm_verification' => GpmWorkerVerification::statuses((int) $loader->id),
++            'gpm_verification' => GpmWorkerVerification::statuses((int) $loader->id, $loader->phone),
+             'branches' => $this->branches(),
+             'action' => route('loaders.update', $loader),
+             'additional_loaders' => $this->getAdditionalLoadersForSelect(),
+@@ -426,7 +426,7 @@
+             ->only($this->getDatatableColumns())
+             ->addColumn('from_gpm_app', fn (User $user) => isset($gpmWorkers[$user->id]))
+             ->addColumn('gpm_verification', fn (User $user) => $workersList
+-                ? GpmWorkerVerification::statuses((int) $user->id) : null)
++                ? GpmWorkerVerification::statuses((int) $user->id, $user->phone) : null)
+             ->addColumn('actions', function (User $user) {
+                 return [
+                     'report_cards' => true,
