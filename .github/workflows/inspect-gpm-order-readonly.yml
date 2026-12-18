@@ -1,6 +1,21 @@
 name: Inspect GPM order routing read-only
 on:
   workflow_dispatch:
+    inputs:
+      phase:
+        description: Existing diagnostic or one-worker pilot phase
+        type: choice
+        options: [order-routing, prepare, send, discard]
+        default: order-routing
+        required: true
+      session:
+        description: The authorized pilot session
+        type: string
+        required: false
+      capsule:
+        description: Public certificate or sealed pilot request
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -24,6 +39,7 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
       - name: Read routing without data or account changes
+        if: inputs.phase == 'order-routing' || inputs.phase == ''
         env:
           PRIVATE_REQUEST: ${{ secrets.GPM_READONLY_ORDER_INSPECTION_20261124 }}
         run: |
@@ -107,6 +123,19 @@ jobs:
               raise SystemExit('Read-only GPM inspection failed; raw private output withheld')
           print(json.dumps(summaries[-1]))
           RUNNER
+      - name: Checkout the session-specific pilot helper
+        if: inputs.phase != 'order-routing' && inputs.phase != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run the authorized one-worker pilot
+        if: inputs.phase != 'order-routing' && inputs.phase != ''
+        env:
+          PILOT_PHASE: ${{ inputs.phase }}
+          PILOT_SESSION: ${{ inputs.session }}
+          PILOT_CAPSULE: ${{ inputs.capsule }}
+        run: python3 scripts/gpm_ts_worker_status_pilot.py
       - name: Remove runner SSH credentials
         if: always()
         run: rm -f "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
