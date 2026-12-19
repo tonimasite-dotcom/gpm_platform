@@ -14,6 +14,7 @@ class GpmAppOrderSync
 {
     public const INSTANCE = 'https://ts.workstaffcrm.ru';
     public const PROTOCOL = 'gpm-crm-sync-v1';
+    private const STATE_DIRECTORY = 'app/gpm-app-sync';
 
     public function enabled(): bool
     {
@@ -23,7 +24,7 @@ class GpmAppOrderSync
 
     private function directory(): string
     {
-        $directory = storage_path('app/gpm-app-sync');
+        $directory = storage_path(self::STATE_DIRECTORY);
         if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
             throw new \RuntimeException('Cannot create GPM sync directory');
         }
@@ -72,6 +73,26 @@ class GpmAppOrderSync
     public function linked(Order $order): bool
     {
         return is_file($this->statePath((int) $order->id));
+    }
+
+    public function assignmentIssue(Order $order): ?string
+    {
+        if (!$this->enabled() || !filter_var(env('GPM_TS_ASSIGNMENT_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN)) {
+            return null;
+        }
+        $path = storage_path(self::STATE_DIRECTORY . '/' . (int) $order->id . '.json');
+        if (is_link($path) || !is_file($path) || !is_readable($path)) {
+            return null;
+        }
+        $contents = file_get_contents($path);
+        $state = is_string($contents) ? json_decode($contents, true) : null;
+        if ((int) ($state['order_id'] ?? 0) !== (int) $order->id
+            || ($state['order_number'] ?? null) !== (string) $order->order_number) {
+            return null;
+        }
+
+        $issue = $state['assignment_issue'] ?? null;
+        return is_string($issue) && $issue !== '' ? $issue : null;
     }
 
     public function rememberPublication(Order $order, string $phone, array $appOrder, array $publishedCrm): void
@@ -210,12 +231,28 @@ class GpmAppOrderSync
                 // Save the baseline AFTER the CRM transaction commits. If this
                 // filesystem write fails, the old baseline safely retries.
                 if ($next !== null) {
-                    $this->writeState((int) $order->id, $next['state']);
                     if ($next['conflicts']) {
                         Log::info('GPM sync conflicts resolved using app values', [
                             'order_id' => $order->id, 'fields' => $next['conflicts'],
                         ]);
                     }
+                    if (filter_var(env('GPM_TS_ASSIGNMENT_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN)) {
+                        unset($next['state']['assignment_issue']);
+                        try {
+                            (new GpmCrewAssignmentSync)->sync($order);
+                        } catch (\DomainException $error) {
+                            $next['state']['assignment_issue'] = $error->getMessage();
+                            Log::warning('Передача назначений GPM отложена', [
+                                'order_id' => $order->id, 'reason' => $error->getMessage(),
+                            ]);
+                        } catch (\Throwable $error) {
+                            $next['state']['assignment_issue'] = 'Не удалось передать назначение в TS. Повторите обмен позже';
+                            Log::warning('Передача назначений GPM отложена', [
+                                'order_id' => $order->id, 'error_type' => get_class($error),
+                            ]);
+                        }
+                    }
+                    $this->writeState((int) $order->id, $next['state']);
                 }
                 return true;
             });
