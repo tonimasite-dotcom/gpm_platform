@@ -147,6 +147,7 @@ class _ClientOrdersScreenState extends State<ClientOrdersScreen> {
                           const SizedBox(height: 5),
                           OrderPublishedAtMarker(
                             createdAt: order['created_at'],
+                            changedAt: order['terms_changed_at'],
                           ),
                         ],
                       ),
@@ -382,6 +383,13 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+                if (formatOrderPublishedAt(order['terms_changed_at']) != null) ...[
+                  const SizedBox(height: 8),
+                  OrderPublishedAtMarker(
+                    createdAt: null,
+                    changedAt: order['terms_changed_at'],
+                  ),
+                ],
                 const SizedBox(height: 8),
                 OrderAddressLink(order: order),
                 const SizedBox(height: 4),

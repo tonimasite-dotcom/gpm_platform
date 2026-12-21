@@ -137,32 +137,62 @@ String? formatOrderPublishedAt(dynamic value) {
   return '$day.$month.${dateTime.year} $hour:$minute';
 }
 
-/// Compact, shared publication marker for order cards in every cabinet.
+/// Shared publication and last edit markers for order cards in every cabinet.
 class OrderPublishedAtMarker extends StatelessWidget {
   final dynamic createdAt;
+  final dynamic changedAt;
 
-  const OrderPublishedAtMarker({super.key, required this.createdAt});
+  const OrderPublishedAtMarker({
+    super.key,
+    required this.createdAt,
+    this.changedAt,
+  });
 
   @override
   Widget build(BuildContext context) {
     final publishedAt = formatOrderPublishedAt(createdAt);
-    if (publishedAt == null) return const SizedBox.shrink();
+    final editedAt = formatOrderPublishedAt(changedAt);
+    final markers = <Widget>[
+      if (publishedAt != null)
+        _marker(
+          text: 'Опубликовано $publishedAt',
+          icon: Icons.schedule_rounded,
+          background: GpmColors.yellow,
+          foreground: GpmColors.black,
+        ),
+      if (editedAt != null)
+        _marker(
+          text: 'Изменена $editedAt',
+          icon: Icons.edit_outlined,
+          background: GpmColors.yellowSoft,
+          foreground: GpmColors.yellowInk,
+        ),
+    ];
+    if (markers.isEmpty) return const SizedBox.shrink();
+    if (markers.length == 1) return markers.single;
+    return Wrap(spacing: 5, runSpacing: 4, children: markers);
+  }
 
-    const foreground = GpmColors.black;
+  Widget _marker({
+    required String text,
+    required IconData icon,
+    required Color background,
+    required Color foreground,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: GpmColors.yellow,
+        color: background,
         borderRadius: BorderRadius.circular(7),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.schedule_rounded, size: 13, color: foreground),
+          Icon(icon, size: 13, color: foreground),
           const SizedBox(width: 4),
           Flexible(
             child: Text(
-              'Опубликовано $publishedAt',
+              text,
               style: TextStyle(fontSize: 11, color: foreground),
             ),
           ),

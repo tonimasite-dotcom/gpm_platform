@@ -528,7 +528,10 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 5),
-                OrderPublishedAtMarker(createdAt: order['created_at']),
+                OrderPublishedAtMarker(
+                  createdAt: order['created_at'],
+                  changedAt: order['terms_changed_at'],
+                ),
               ],
             ),
             trailing: const Icon(Icons.chevron_right),
@@ -953,6 +956,13 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
                     color: Colors.indigo,
                   ),
                 ],
+              ),
+            ],
+            if (formatOrderPublishedAt(order['terms_changed_at']) != null) ...[
+              const SizedBox(height: 8),
+              OrderPublishedAtMarker(
+                createdAt: null,
+                changedAt: order['terms_changed_at'],
               ),
             ],
             const SizedBox(height: 16),
