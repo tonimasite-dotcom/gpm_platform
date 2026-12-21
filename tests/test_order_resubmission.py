@@ -59,13 +59,16 @@ class OrderResubmissionTests(unittest.TestCase):
     def test_approve_swaps_content_only_and_preserves_original_identity_and_people(self):
         order = self.ready()
         _, draft = self.create(order)
-        api.patch_order_atomically(draft["id"], {"price_per_hour": 820},
-                                  actor=self.logist, integration=False)
+        for patch_fields in ({"price_per_hour": 820}, {"price_per_hour": 820, "status": "PROCESSED"}):
+            with self.assertRaises(HTTPException) as caught:
+                api.patch_order_atomically(draft["id"], patch_fields, actor=self.logist, integration=False)
+            self.assertEqual(caught.exception.status_code, 403)
+            self.assertEqual(api.get_order(draft["id"]), draft)
         saved = api.patch_order_atomically(draft["id"], {"status":"PROCESSED"},
                                           actor=self.logist, integration=False)
         self.assertEqual(saved["id"], order["id"])
         self.assertEqual(saved["status"], "PROCESSED")
-        self.assertEqual(saved["price_per_hour"], 820)
+        self.assertEqual(saved["price_per_hour"], 750)
         self.assertEqual(saved["assigned_worker_ids"], order["assigned_worker_ids"])
         self.assertEqual(saved["applications"], order["applications"])
         self.assertEqual(api.get_order(draft["id"])["moderation_state"], "approved")
@@ -73,6 +76,42 @@ class OrderResubmissionTests(unittest.TestCase):
         self.assertFalse(api.crm_sync_snapshot(saved)["publication_review_hold"])
         second, new_draft = self.create(saved)
         self.assertNotEqual(new_draft["id"], draft["id"])
+
+    def test_company_logist_cannot_edit_order_content_but_crm_can(self):
+        order = self.ready()
+        self.assertTrue(api.get_account_profile(self.logist)["is_gpm_company_logist"])
+        for status in ("NEW", "PROCESSED", "IN_PROCESS", "DONE_PENDING"):
+            for source in ("external", "manual"):
+                with self.subTest(status=status, source=source):
+                    before = {**order, "status": status, "source": source}
+                    api.save_order(before)
+                    for fields in ({"price_per_hour": 820}, {"description": "Changed"},
+                                   {"city": "Казань", "status": "JUNK"}):
+                        with self.assertRaises(HTTPException) as caught:
+                            api.patch_order_atomically(
+                                order["id"], fields, actor=self.logist, integration=False,
+                            )
+                        self.assertEqual(caught.exception.status_code, 403)
+                        self.assertEqual(api.get_order(order["id"]), before)
+        api.save_order(order)
+        snapshot = api.crm_sync_snapshot(order)
+        api.sync_crm_order_atomically(order["id"], {
+            "source_instance": api.CRM_SYNC_INSTANCE,
+            "revision": snapshot["revision"],
+            "fields": {"price_per_hour": 820},
+        })
+        self.assertEqual(api.get_order(order["id"])["price_per_hour"], 820)
+
+    def test_company_logist_can_still_publish_or_reject_initial_crm_order(self):
+        order = self.ready()
+        for decision in ("PROCESSED", "JUNK"):
+            before = {**order, "status": "NEW"}
+            api.save_order(before)
+            saved = api.patch_order_atomically(
+                order["id"], {"status": decision}, actor=self.logist, integration=False,
+            )
+            self.assertEqual(saved["status"], decision)
+            self.assertEqual(saved["price_per_hour"], order["price_per_hour"])
 
     def test_rejection_preserves_published_and_cannot_be_bypassed_by_cron(self):
         order = self.ready()

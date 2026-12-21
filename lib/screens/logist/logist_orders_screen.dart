@@ -71,6 +71,7 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
   void _refresh() {
     setState(() {
       _ordersFuture = _loadOrders();
+      _createOrderAccess = _loadCreateOrderAccess();
     });
   }
 
@@ -320,16 +321,28 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
                 );
               }
 
-              return RefreshIndicator(
-                onRefresh: () async => _refresh(),
-                child: ListView.builder(
-                  padding: const EdgeInsets.all(8),
-                  itemCount: orders.length,
-                  itemBuilder: (context, index) {
-                    final order = orders[index];
-                    return LogistOrderCard(order: order, onUpdate: _refresh);
-                  },
-                ),
+              return FutureBuilder<bool>(
+                future: _createOrderAccess,
+                builder: (context, access) {
+                  final canEditOrder =
+                      access.connectionState == ConnectionState.done &&
+                      access.data == true;
+                  return RefreshIndicator(
+                    onRefresh: () async => _refresh(),
+                    child: ListView.builder(
+                      padding: const EdgeInsets.all(8),
+                      itemCount: orders.length,
+                      itemBuilder: (context, index) {
+                        final order = orders[index];
+                        return LogistOrderCard(
+                          order: order,
+                          onUpdate: _refresh,
+                          canEditOrder: canEditOrder,
+                        );
+                      },
+                    ),
+                  );
+                },
               );
             },
           ),
@@ -369,10 +382,13 @@ class LogistOrderCard extends StatefulWidget {
   final Map<String, dynamic> order;
   final VoidCallback onUpdate;
 
+  final bool canEditOrder;
+
   const LogistOrderCard({
     super.key,
     required this.order,
     required this.onUpdate,
+    this.canEditOrder = false,
   });
 
   @override
@@ -441,6 +457,7 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
   }
 
   Future<void> _editOrder() async {
+    if (!widget.canEditOrder) return;
     final updated = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
@@ -554,17 +571,19 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: Column(
                 children: [
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton(
-                      onPressed: _editOrder,
-                      child: const GpmButtonContent(
-                        icon: Icon(Icons.edit_outlined),
-                        label: Text('Редактировать'),
+                  if (widget.canEditOrder) ...[
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: _editOrder,
+                        child: const GpmButtonContent(
+                          icon: Icon(Icons.edit_outlined),
+                          label: Text('Редактировать'),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
+                    const SizedBox(height: 8),
+                  ],
                   GpmActionButtons(
                     children: [
                       OutlinedButton(
@@ -621,6 +640,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
   late Map<String, dynamic> order;
   bool _isUpdating = false;
   bool _companyWorkerAccess = false;
+  bool _canEditOrder = false;
   Timer? _assignmentPoll;
 
   @override
@@ -664,9 +684,19 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
   Future<void> _loadWorkerAccess() async {
     try {
       final allowed = await gpmApi.isCompanyLogist();
-      if (mounted) setState(() => _companyWorkerAccess = allowed);
+      if (mounted) {
+        setState(() {
+          _companyWorkerAccess = allowed;
+          _canEditOrder = !allowed;
+        });
+      }
     } catch (_) {
-      if (mounted) setState(() => _companyWorkerAccess = false);
+      if (mounted) {
+        setState(() {
+          _companyWorkerAccess = false;
+          _canEditOrder = false;
+        });
+      }
     }
   }
 
@@ -698,6 +728,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
   }
 
   Future<void> _editDraft() async {
+    if (!_canEditOrder) return;
     final updated = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
@@ -1036,17 +1067,22 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
               'DONE_PENDING',
             }.contains(order['status'])) ...[
               const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: _isUpdating ? null : _editDraft,
-                  child: const GpmButtonContent(
-                    icon: Icon(Icons.edit_outlined),
-                    label: Text('Редактировать заявку'),
+              if (_canEditOrder) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: _isUpdating ? null : _editDraft,
+                    child: const GpmButtonContent(
+                      icon: Icon(Icons.edit_outlined),
+                      label: Text('Редактировать заявку'),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
+                const SizedBox(height: 8),
+              ] else if (_companyWorkerAccess) ...[
+                const Text('Условия заявки редактируются в CRM.'),
+                const SizedBox(height: 8),
+              ],
               OutlinedButton(
                 onPressed: _isUpdating ? null : _cancelOrder,
                 child: GpmButtonContent(

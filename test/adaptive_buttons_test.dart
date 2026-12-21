@@ -40,44 +40,52 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadMobileTestFonts);
   for (final scale in [1.0, 1.3, 2.0]) {
-    testWidgets('actual moderation card at 320 px, scale=$scale', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(320, 1000);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
-      app.gpmApi = GpmApiService();
-      await tester.pumpWidget(
-        _host(
-          SingleChildScrollView(
-            child: LogistOrderCard(
-              order: {
-                'id': 'mobile-draft',
-                'title': 'Заявка',
-                'status': 'NEW',
-                'source': 'manual',
-                'city': 'Москва',
-                'workers_count': 2,
-                'hours': 4,
-                'price_per_hour': 450,
-              },
-              onUpdate: () {},
+    for (final canEditOrder in [true, false]) {
+      testWidgets('actual moderation card at 320 px, scale=$scale, edit=$canEditOrder', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(320, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
+        app.gpmApi = GpmApiService();
+        await tester.pumpWidget(
+          _host(
+            SingleChildScrollView(
+              child: LogistOrderCard(
+                order: {
+                  'id': 'mobile-draft',
+                  'title': 'Заявка',
+                  'status': 'NEW',
+                  'source': 'manual',
+                  'city': 'Москва',
+                  'workers_count': 2,
+                  'hours': 4,
+                  'price_per_hour': 450,
+                },
+                onUpdate: () {},
+                canEditOrder: canEditOrder,
+              ),
             ),
+            scale,
+            padding: 8,
           ),
-          scale,
-          padding: 8,
-        ),
-      );
-      await tester.pumpAndSettle();
-      for (final label in ['Редактировать', 'Отклонить', 'Опубликовать']) {
-        await tester.ensureVisible(find.text(label));
+        );
         await tester.pumpAndSettle();
-        _expectWholeWords(tester, label);
-      }
-      expect(tester.takeException(), isNull);
-    });
+        if (!canEditOrder) expect(find.text('Редактировать'), findsNothing);
+        for (final label in [
+          if (canEditOrder) 'Редактировать',
+          'Отклонить',
+          'Опубликовать',
+        ]) {
+          await tester.ensureVisible(find.text(label));
+          await tester.pumpAndSettle();
+          _expectWholeWords(tester, label);
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
   }
   for (final width in [320.0, 360.0, 390.0, 430.0, 600.0, 1024.0]) {
     for (final scale in [1.0, 1.3, 2.0]) {
