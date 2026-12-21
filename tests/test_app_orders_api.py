@@ -583,10 +583,18 @@ class ActiveApiTests(unittest.TestCase):
                 order_id, {"description": "Новое описание", "city": "Казань"},
                 actor=logist, integration=False, background_tasks=push,
             )
-            api.patch_order_atomically(
+            first_changed_at = api.order_for_user(first, logist)["terms_changed_at"]
+            self.assertIsNotNone(api.parse_db_datetime(first_changed_at))
+            self.assertEqual(api.order_for_user(first, other)["terms_changed_at"], first_changed_at)
+            self.assertEqual(
+                api.order_for_user(first, {"role": "client", "sub": "client-1"})["terms_changed_at"],
+                first_changed_at,
+            )
+            repeated = api.patch_order_atomically(
                 order_id, {"description": "Новое описание", "city": "Казань"},
                 actor=logist, integration=False, background_tasks=push,
             )
+            self.assertEqual(api.order_for_user(repeated, logist)["terms_changed_at"], first_changed_at)
             self.assertEqual(len(push.tasks), 1)
             self.assertIs(push.tasks[0].func, api.order_push.notify_order_edit)
             self.assertEqual(push.tasks[0].args, (order_id, api.order_changes.revision(first)))
@@ -605,6 +613,8 @@ class ActiveApiTests(unittest.TestCase):
                 order_id, {"description": "Последнее описание"}, actor=logist, integration=False,
             )
             revision = api.order_for_user(latest, worker)["terms_revision"]
+            latest_changed_at = api.order_for_user(latest, worker)["terms_changed_at"]
+            self.assertGreater(api.parse_db_datetime(latest_changed_at), api.parse_db_datetime(first_changed_at))
             self.assertNotEqual(first_revision, revision)
             with self.assertRaises(HTTPException) as stale:
                 api.decide_worker_terms_atomically(order_id, worker, first_revision, True)
@@ -621,6 +631,7 @@ class ActiveApiTests(unittest.TestCase):
             self.assertEqual(declined["worker_application_status"], "REJECTED")
             self.assertFalse(declined["is_assigned_to_worker"])
             self.assertNotIn("worker_order_change", declined)
+            self.assertEqual(declined["terms_changed_at"], latest_changed_at)
             stored = api.get_order(order_id)
             self.assertEqual(stored["applications"][0]["decision_reason"], "order_changes_declined")
             self.assertEqual(stored.get("worker_reviews") or {}, {})
@@ -630,10 +641,30 @@ class ActiveApiTests(unittest.TestCase):
             accepted = api.decide_worker_terms_atomically(order_id, applicant, revision, True)
             self.assertEqual(accepted["worker_application_status"], "PENDING")
             self.assertNotIn("worker_order_change", accepted)
+            self.assertEqual(accepted["terms_changed_at"], latest_changed_at)
             self.assertEqual(
                 api.decide_order_application_atomically(order_id, "a2", "APPROVED", logist)["status"],
                 "APPROVED",
             )
+            self.assertEqual(api.order_for_user(api.get_order(order_id), logist)["terms_changed_at"], latest_changed_at)
+
+    def test_terms_changed_at_is_not_invented_for_legacy_or_moderation_copy(self) -> None:
+        order = api.normalize_external_order(sample_payload())
+        order["status"] = "PROCESSED"
+        logist = {"sub": "logist-1", "role": "logist"}
+        self.assertNotIn("terms_changed_at", api.order_for_user(order, logist))
+        order[api.order_changes.STATE] = {"generation": "legacy", "batches": []}
+        self.assertNotIn("terms_changed_at", api.order_for_user(order, logist))
+        changed_at = "2026-12-21T10:00:00+00:00"
+        api.order_changes.record(
+            order, {"description": "Old"}, {"description": "New"}, changed_at=changed_at,
+        )
+        self.assertEqual(api.order_for_user(order, logist)["terms_changed_at"], changed_at)
+        self.assertNotIn("terms_changed_at", api.order_for_user({**order, "status": "NEW"}, logist))
+        self.assertNotIn("terms_changed_at", api.order_for_user(
+            {**order, "status": "JUNK", "moderation_parent_id": "parent"}, logist,
+        ))
+        self.assertNotIn(api.order_changes.STATE, api.order_for_user(order, logist))
 
     def test_assigned_worker_can_confirm_or_free_the_slot(self) -> None:
         worker = {"sub": "worker-1", "role": "worker"}

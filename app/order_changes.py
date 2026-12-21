@@ -1,6 +1,6 @@
 """Track which workers still need to review a published order edit."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 import hashlib
 import json
 from uuid import uuid4
@@ -49,7 +49,7 @@ def audience(order):
     return ids - {""}
 
 
-def record(order, previous, patch):
+def record(order, previous, patch, *, changed_at=None):
     """Keep the original terms for workers who have yet to make a decision."""
     current = terms({**order, **patch})
     state = order.get(STATE) or {}
@@ -64,7 +64,17 @@ def record(order, previous, patch):
             batches.append({"workers": sorted(ids), "before": before})
     if workers:
         batches.append({"workers": sorted(workers), "before": previous})
-    order[STATE] = {"generation": uuid4().hex, "batches": batches}
+    order[STATE] = {
+        "generation": uuid4().hex, "batches": batches,
+        "changed_at": changed_at or datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def changed_at(order):
+    """Expose the actual last published edit, not a workflow write or draft edit."""
+    if order.get("status") == "NEW" or order.get("moderation_parent_id"):
+        return None
+    return (order.get(STATE) or {}).get("changed_at")
 
 
 def revision(order, *, current=None):

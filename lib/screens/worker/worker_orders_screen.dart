@@ -373,7 +373,10 @@ class OrdersList extends StatelessWidget {
                       Text(line),
                     ],
                     const SizedBox(height: 5),
-                    OrderPublishedAtMarker(createdAt: order['created_at']),
+                    OrderPublishedAtMarker(
+                      createdAt: order['created_at'],
+                      changedAt: order['terms_changed_at'],
+                    ),
                   ],
                 ),
                 trailing: const Icon(Icons.chevron_right),
@@ -740,6 +743,13 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
+                    if (formatOrderPublishedAt(order['terms_changed_at']) != null) ...[
+                      const SizedBox(height: 8),
+                      OrderPublishedAtMarker(
+                        createdAt: null,
+                        changedAt: order['terms_changed_at'],
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     if (revision != null)
                       _WorkerOrderChangeSummary(changes: change['changes'] as List),

@@ -126,6 +126,39 @@ void main() {
     expect(find.byIcon(Icons.schedule_rounded), findsOneWidget);
   });
 
+  testWidgets('last edit marker is separate, wraps, and hides missing dates', (
+    tester,
+  ) async {
+    final publication = DateTime(2026, 12, 17, 10, 0).toIso8601String();
+    final edit = DateTime(2026, 12, 21, 13, 30).toIso8601String();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 180,
+            child: OrderPublishedAtMarker(createdAt: publication, changedAt: edit),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Опубликовано 17.12.2026 10:00'), findsOneWidget);
+    expect(find.text('Изменена 21.12.2026 13:30'), findsOneWidget);
+    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OrderPublishedAtMarker(createdAt: publication, changedAt: 'invalid'),
+        ),
+      ),
+    );
+    expect(find.text('Опубликовано 17.12.2026 10:00'), findsOneWidget);
+    expect(find.textContaining('Изменена'), findsNothing);
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
+  });
+
   group('hoursText', () {
     test('picks the correct Russian plural form', () {
       expect(hoursText(1), '1 час');

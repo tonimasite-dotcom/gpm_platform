@@ -132,6 +132,7 @@ void main() {
           order: {
             'id': 'changed-order',
             'title': 'Заявка на смену',
+            'terms_changed_at': '2026-12-21T13:30:00',
             'status': 'IN_PROCESS',
             'worker_application_status': 'APPROVED',
             'is_assigned_to_worker': true,
@@ -145,6 +146,7 @@ void main() {
         ),
       ),
     );
+    expect(find.text('Изменена 21.12.2026 13:30'), findsOneWidget);
     expect(find.text('Логист изменил заявку'), findsOneWidget);
     expect(find.text('Было: Разгрузка'), findsOneWidget);
     expect(find.text('Стало: Перенос коробок'), findsOneWidget);

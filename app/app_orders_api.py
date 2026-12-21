@@ -2499,6 +2499,10 @@ def order_for_user(order: dict[str, Any], user: dict[str, Any]) -> dict[str, Any
     visible = dict(order)
     visible.pop("source_payload", None)
     visible.pop(order_changes.STATE, None)
+    visible.pop("terms_changed_at", None)
+    changed_at = order_changes.changed_at(order)
+    if changed_at:
+        visible["terms_changed_at"] = changed_at
     if role != "logist":
         visible.pop("pending_moderation_id", None)
         visible.pop("publication_review_hold", None)
@@ -4172,7 +4176,7 @@ def register_worker_terms_edit(connection, order, patch) -> bool:
     if (order.get("status") not in order_changes.ACTIVE
             or active_collection or pending_check_in or attendance_already_started(connection, order)):
         raise HTTPException(409, "Условия заявки можно изменить до начала работ и сбора отметок")
-    order_changes.record(order, previous, patch)
+    order_changes.record(order, previous, patch, changed_at=now)
     crew_storage.query(
         connection,
         f"""UPDATE {ATTENDANCE_CHALLENGES_TABLE_NAME} SET expires_at=?
