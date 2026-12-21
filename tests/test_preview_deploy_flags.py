@@ -29,7 +29,7 @@ class PreviewAvailabilityFlagsTests(unittest.TestCase):
             original = "PRIVATE_FIXTURE=value\nGPM_APP_CREW_ATTENDANCE_ENABLED=true\n"
             path.write_text(original)
             with patch.dict(os.environ, {"GPM_FLAGS_FIXTURE":str(path),
-                "CREW_ATTENDANCE_MODE":"keep","PREVIEW_SYNC_MODE":"enable"}):
+                "CREW_ATTENDANCE_MODE":"keep","PREVIEW_SYNC_MODE":"enable","ADMIN_LOGIST_CRM_ID":""}):
                 exec(script, {})
             self.assertEqual(path.read_text(), original+"GPM_REGISTRATION_PREVIEW_CRM_ENABLED=true\n")
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
@@ -40,10 +40,35 @@ class PreviewAvailabilityFlagsTests(unittest.TestCase):
             path = Path(directory)/"runtime-env"
             path.write_text("PRIVATE_FIXTURE=value\n")
             with patch.dict(os.environ, {"GPM_FLAGS_FIXTURE":str(path),
-                "CREW_ATTENDANCE_MODE":"keep","PREVIEW_SYNC_MODE":"keep"}):
+                "CREW_ATTENDANCE_MODE":"keep","PREVIEW_SYNC_MODE":"keep","ADMIN_LOGIST_CRM_ID":""}):
                 exec(script, {})
                 self.assertEqual(path.read_text(), "PRIVATE_FIXTURE=value\n")
                 os.environ["PREVIEW_SYNC_MODE"]="bad-mode"
                 with self.assertRaises(ValueError):
                     exec(script, {})
             self.assertEqual(path.read_text(), "PRIVATE_FIXTURE=value\n")
+
+    def test_admin_setting_is_explicit_and_preserves_flags(self):
+        script = self.script()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"runtime-env"
+            original = "PRIVATE_FIXTURE=value\nGPM_APP_CREW_ATTENDANCE_ENABLED=true\nGPM_APP_ADMIN_LOGIST_CRM_ID=4\n"
+            path.write_text(original)
+            with patch.dict(os.environ, {"GPM_FLAGS_FIXTURE":str(path),
+                "CREW_ATTENDANCE_MODE":"keep","PREVIEW_SYNC_MODE":"keep",
+                "ADMIN_LOGIST_CRM_ID":"crm-id:7"}):
+                exec(script, {})
+                expected = original.replace("GPM_APP_ADMIN_LOGIST_CRM_ID=4", "GPM_APP_ADMIN_LOGIST_CRM_ID=7")
+                self.assertEqual(path.read_text(), expected)
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                os.environ["ADMIN_LOGIST_CRM_ID"] = "8"
+                exec(script, {})
+                expected = expected.replace("GPM_APP_ADMIN_LOGIST_CRM_ID=7", "GPM_APP_ADMIN_LOGIST_CRM_ID=8")
+                self.assertEqual(path.read_text(), expected)
+                os.environ["ADMIN_LOGIST_CRM_ID"] = ""
+                exec(script, {})
+                self.assertEqual(path.read_text(), expected)
+                os.environ["ADMIN_LOGIST_CRM_ID"] = "invalid"
+                with self.assertRaises(ValueError):
+                    exec(script, {})
+                self.assertEqual(path.read_text(), expected)
