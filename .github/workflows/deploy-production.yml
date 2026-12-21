@@ -136,7 +136,7 @@ jobs:
         if: inputs.target == 'all' || inputs.target == 'backend'
         shell: bash
         run: |
-          if [[ -n "$ADMIN_LOGIST_CRM_ID" && ! "$ADMIN_LOGIST_CRM_ID" =~ ^[1-9][0-9]{0,8}$ ]]; then
+          if [[ -n "$ADMIN_LOGIST_CRM_ID" && ! "$ADMIN_LOGIST_CRM_ID" =~ ^(crm-id:)?[1-9][0-9]{0,8}$ ]]; then
             echo "Invalid company administrator configuration" >&2
             exit 1
           fi
@@ -222,7 +222,7 @@ jobs:
             -r requirements-api.lock
           "$NEW_VENV/bin/python" -m pip check
           "$NEW_VENV/bin/python" -m compileall -q app main.py tests
-          "$NEW_VENV/bin/python" -m unittest discover -s tests -p 'test_*.py'
+          env -u ADMIN_LOGIST_CRM_ID -u GPM_APP_ADMIN_LOGIST_CRM_ID "$NEW_VENV/bin/python" -m unittest discover -s tests -p 'test_*.py'
           CREW_ATTENDANCE_MODE="$CREW_ATTENDANCE_MODE" PREVIEW_SYNC_MODE="$PREVIEW_SYNC_MODE" ADMIN_LOGIST_CRM_ID="$ADMIN_LOGIST_CRM_ID" python3 - <<'PYFLAGS'
           import os
           from pathlib import Path
@@ -241,11 +241,12 @@ jobs:
               lines = [line for line in lines if not line.startswith(key + '=')]
               lines.append(key + '=' + ('true' if mode == 'enable' else 'false'))
               changed = True
-          admin_id = os.environ.get('ADMIN_LOGIST_CRM_ID', '')
-          if admin_id:
+          admin_setting = os.environ.get('ADMIN_LOGIST_CRM_ID', '')
+          if admin_setting:
               import re
-              if not re.fullmatch(r'[1-9][0-9]{0,8}', admin_id):
+              if not re.fullmatch(r'(?:crm-id:)?[1-9][0-9]{0,8}', admin_setting):
                   raise ValueError('Invalid administrator setting')
+              admin_id = admin_setting.removeprefix('crm-id:')
               key = 'GPM_APP_ADMIN_LOGIST_CRM_ID'
               lines = [line for line in lines if not line.startswith(key + '=')]
               lines.append(key + '=' + admin_id)
