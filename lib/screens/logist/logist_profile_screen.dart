@@ -8,6 +8,7 @@ import '../../widgets/company_logist_crm_id_card.dart';
 import '../../main.dart' show gpmApi;
 import '../../services/demo_storage.dart';
 import '../../theme/gpm_theme.dart';
+import '../../widgets/display_settings.dart';
 import '../../widgets/quick_start_guide.dart';
 import 'worker_verification_screen.dart';
 
@@ -200,6 +201,8 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
                       'каждого исполнителя и нажмите «Принять выполненную работу».',
                 ],
               ),
+              const SizedBox(height: 16),
+              const DisplaySettings(),
               const SizedBox(height: 16),
               CompanyLogistCrmIdCard(crmId: _crmLogistId),
               if (gpmApi.isApiMode && _crmLogistId != null) ...[
