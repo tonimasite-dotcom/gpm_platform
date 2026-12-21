@@ -162,7 +162,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
               decoration: const InputDecoration(
                 labelText: 'Лимит активных заявок',
                 hintText: 'Без ограничений',
-                helperText: 'Пустое поле — без ограничений. Пока без блокировки заявок.',
+                helperText: 'Пустое поле — без ограничений. Новые заявки сверх лимита блокируются.',
                 helperMaxLines: 3,
               ),
               validator: (value) {

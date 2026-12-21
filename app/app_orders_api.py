@@ -4120,6 +4120,16 @@ def persist_published_order(
             incoming["external_order_id"],
             for_update=True,
         )
+        if existing is None:
+            owner, limit = logist_admin.lock_new_order_policy(connection, incoming)
+            if owner is not None:
+                # A concurrent retry may have inserted the order while we
+                # waited for the owner lock. Existing orders are not capped.
+                existing = read_order_in_connection(
+                    connection, incoming["external_order_id"], for_update=True,
+                )
+                if existing is None:
+                    logist_admin.require_capacity(connection, owner, limit, incoming)
         if actor is not None and existing is not None:
             raise HTTPException(status_code=409, detail="order number already exists")
         if strict_crm_owner and existing is not None and existing.get("logist_account_id") != incoming.get("logist_account_id"):

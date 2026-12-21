@@ -1,5 +1,8 @@
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from uuid import uuid4
 from unittest.mock import patch
 
 from fastapi import HTTPException
@@ -106,18 +109,67 @@ class LogistAdminTests(unittest.TestCase):
                      source_system="workstaff", source_instance=api.CRM_SYNC_INSTANCE)
         return order
 
-    def test_limit_is_configuration_only_no_publication_block(self):
-        self.assertIsNone(self.staff_policy()["max_orders"])
+    def test_policy_limit_counts_only_new_active_orders_and_allows_existing(self):
         first = self.incoming("LIMIT-1")
         api.persist_published_order(first, actor=None, strict_crm_owner=True)
+        second = self.incoming("LIMIT-2")
+        api.persist_published_order(second, actor=None, strict_crm_owner=True)
         logist_admin.update_policy(self.logist, self.staff_id, {"max_orders": 1})
         self.assertEqual(api.persist_published_order(first, actor=None, strict_crm_owner=True)["id"], first["id"])
-        second = self.incoming("LIMIT-2")
         third = self.incoming("LIMIT-3")
-        for order in (second, third):
-            self.assertEqual(api.persist_published_order(order, actor=None, strict_crm_owner=True)["id"], order["id"])
-        self.assertEqual(self.staff_policy()["max_orders"], 1)
-        self.assertIsNone(logist_admin.update_policy(self.logist, self.staff_id, {"max_orders": None})["max_orders"])
+        with self.assertRaises(HTTPException) as caught:
+            api.persist_published_order(third, actor=None, strict_crm_owner=True)
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertIsNone(api.get_order(third["id"]))
+        for order in (first, second):
+            api.patch_order_atomically(order["id"], {"status": "JUNK"}, actor=self.staff, integration=False)
+        review = self.incoming("LIMIT-REVIEW")
+        review.update(moderation_parent_id=first["id"], moderation_state="pending")
+        api.save_order(review)
+        self.assertEqual(api.persist_published_order(third, actor=None, strict_crm_owner=True)["id"], third["id"])
+        logist_admin.update_policy(self.logist, self.staff_id, {"max_orders": None})
+        api.persist_published_order(self.incoming("LIMIT-4"), actor=None, strict_crm_owner=True)
+
+    def assert_limit_serialized(self):
+        logist_admin.update_policy(self.logist, self.staff_id, {"max_orders": 1})
+        barrier = Barrier(2)
+        def submit(number):
+            barrier.wait(timeout=15)
+            try:
+                api.persist_published_order(self.incoming(number), actor=None, strict_crm_owner=True)
+                return 200
+            except HTTPException as error:
+                return error.status_code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(submit, ("CONCURRENT-1", "CONCURRENT-2"))), [200, 409])
+
+    def test_limit_serialized_in_sqlite(self):
+        self.assert_limit_serialized()
+
+    @unittest.skipUnless(feedback.TEST_POSTGRES_URL, "PostgreSQL only configured in backend CI")
+    def test_limit_serialized_in_postgres(self):
+        schema = "gpm_admin_" + uuid4().hex
+        with api.psycopg2.connect(feedback.TEST_POSTGRES_URL) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(f'CREATE SCHEMA "{schema}"')
+        connection.close()
+        def cleanup_schema():
+            with api.psycopg2.connect(feedback.TEST_POSTGRES_URL) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(f'DROP SCHEMA "{schema}" CASCADE')
+            connection.close()
+        self.addCleanup(cleanup_schema)
+        dsn = api.psycopg2.extensions.make_dsn(feedback.TEST_POSTGRES_URL, options=f"-csearch_path={schema}")
+        with patch.dict(os.environ, {"GPM_APP_DATABASE_URL": dsn, "GPM_APP_JWT_SECRET": "x"*32}, clear=True):
+            api.init_db()
+            self.logist = self.actor("logist", "pg-admin")
+            self.staff = self.actor("logist", "pg-staff")
+            with api.db_connection() as connection:
+                self.admin_id = ids.grant(connection, self.logist["sub"], assigned_by="test")["crm_logist_id"]
+                self.staff_id = ids.grant(connection, self.staff["sub"], assigned_by="test")["crm_logist_id"]
+                connection.commit()
+            with patch.dict(os.environ, {logist_admin.SETTING: str(self.admin_id)}):
+                self.assert_limit_serialized()
 
     def test_admin_flags_restrict_publication_and_approval_without_changing_crm_only_rules(self):
         order = self.incoming("FLAGS-1")

@@ -19,6 +19,7 @@ MANAGED_FIELDS = {
     "notify_new_orders",
 }
 PRIVATE_PROFILE_FIELDS = MANAGED_FIELDS | {"access_level", POLICY_KEY}
+ACTIVE_ORDERS = {"NEW", "PROCESSED", "IN_PROCESS", "DONE_PENDING"}
 DEFAULT_POLICY = {
     "max_orders": None,
     "can_publish_orders": True,
@@ -176,3 +177,38 @@ def require_action(connection, user, field):
     if not _read_policy(connection, account_id)[field]:
         raise HTTPException(403, "Действие ограничено администратором GPM")
 
+def lock_new_order_policy(connection, order):
+    """Serialize new company publications with administrative policy writes."""
+    owner = str(order.get("logist_account_id") or "")
+    if not owner and order.get("created_by_role") == "logist":
+        owner = str(order.get("created_by") or "")
+    if not owner:
+        return None, None
+    crm_id = ids.for_account(connection, owner)
+    if crm_id is None or is_admin(crm_id):
+        return None, None
+    # Locks the account row in PostgreSQL; SQLite holds BEGIN IMMEDIATE.
+    # This serializes all simultaneous new publications for this owner.
+    profile = api()._read_profile_in_connection(connection, owner)
+    return owner, policy_from_profile(profile)["max_orders"]
+
+
+def require_capacity(connection, owner, limit, order):
+    if owner is None or limit is None or order.get("status") not in ACTIVE_ORDERS:
+        return
+    service = api()
+    def value(key):
+        return f"json_extract(data, '$.{key}')" if service._is_sqlite_connection(connection) else f"data->>'{key}'"
+    routed = value("logist_account_id")
+    creator = value("created_by")
+    creator_role = value("created_by_role")
+    parent = value("moderation_parent_id")
+    status = value("status")
+    row = crew_storage.one(connection, f"""
+        SELECT COUNT(*) AS count FROM {service.TABLE_NAME}
+        WHERE COALESCE({parent}, '')=''
+          AND {status} IN ('NEW','PROCESSED','IN_PROCESS','DONE_PENDING')
+          AND ({routed}=? OR (COALESCE({routed}, '')='' AND {creator_role}='logist' AND {creator}=?))
+    """, (owner, owner))
+    if int(row["count"]) >= limit:
+        raise HTTPException(409, "Достигнут лимит активных заявок логиста")
