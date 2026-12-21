@@ -11,6 +11,7 @@ import '../../theme/gpm_theme.dart';
 import '../../widgets/display_settings.dart';
 import '../../widgets/quick_start_guide.dart';
 import 'worker_verification_screen.dart';
+import 'logist_admin_screen.dart';
 
 class LogistProfileScreen extends StatefulWidget {
   const LogistProfileScreen({super.key});
@@ -27,14 +28,10 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
   final _phoneController = TextEditingController();
   final _emailController = TextEditingController(text: 'logist@gpm.ru');
   final _cityController = TextEditingController(text: 'Москва');
-  final _maxOrdersController = TextEditingController(text: '25');
   final _commentController = TextEditingController();
 
   String _department = 'operations';
-  String _accessLevel = 'standard';
-  bool _canPublishOrders = true;
-  bool _canApproveWorkers = true;
-  bool _notifyNewOrders = true;
+  bool _isAdmin = false;
   bool _profileLoaded = false;
   int? _crmLogistId;
 
@@ -50,7 +47,6 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
     _phoneController.dispose();
     _emailController.dispose();
     _cityController.dispose();
-    _maxOrdersController.dispose();
     _commentController.dispose();
     super.dispose();
   }
@@ -70,10 +66,7 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
           ? int.tryParse(data['crm_logist_id']?.toString() ?? '')
           : null;
       _department = data['department']?.toString() ?? _department;
-      _accessLevel = data['access_level']?.toString() ?? _accessLevel;
-      _canPublishOrders = data['can_publish_orders'] != false;
-      _canApproveWorkers = data['can_approve_workers'] != false;
-      _notifyNewOrders = data['notify_new_orders'] != false;
+      _isAdmin = gpmApi.isApiMode && data['is_gpm_admin'] == true;
       _nameController.text =
           data['display_name']?.toString() ??
           data['name']?.toString() ??
@@ -85,8 +78,6 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
       _cityController.text = cities is List
           ? cities.join(', ')
           : cities?.toString() ?? _cityController.text;
-      _maxOrdersController.text =
-          data['max_orders']?.toString() ?? _maxOrdersController.text;
       _commentController.text = data['comment']?.toString() ?? '';
     } catch (_) {
       if (mounted) {
@@ -106,7 +97,6 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
 
     final data = <String, dynamic>{
       'department': _department,
-      'notify_new_orders': _notifyNewOrders,
       'display_name': _nameController.text.trim(),
       'phone': phoneForDisplay(_phoneController.text.trim()),
       'email': _emailController.text.trim(),
@@ -115,7 +105,6 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
           .map((item) => item.trim())
           .where((item) => item.isNotEmpty)
           .toList(),
-      'max_orders': int.tryParse(_maxOrdersController.text.trim()),
     };
     try {
       if (gpmApi.isApiMode) {
@@ -127,9 +116,6 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
             ...data,
             'name': data['display_name'],
             'cities': _cityController.text.trim(),
-            'access_level': _accessLevel,
-            'can_publish_orders': _canPublishOrders,
-            'can_approve_workers': _canApproveWorkers,
             'comment': _commentController.text.trim(),
           }),
         );
@@ -154,11 +140,6 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
 
   String? _required(String? value, String message) {
     return value == null || value.trim().isEmpty ? message : null;
-  }
-
-  String? _positiveInt(String? value) {
-    final parsed = int.tryParse(value?.trim() ?? '');
-    return parsed == null || parsed <= 0 ? 'Укажите число больше 0' : null;
   }
 
   @override
@@ -241,6 +222,20 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
               const DisplaySettings(),
               const SizedBox(height: 16),
               CompanyLogistCrmIdCard(crmId: _crmLogistId),
+              if (_isAdmin) ...[
+                OutlinedButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => const LogistAdminScreen(),
+                    ),
+                  ),
+                  child: const GpmButtonContent(
+                    icon: Icon(Icons.admin_panel_settings_outlined),
+                    label: Text('Управление логистами'),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
               if (gpmApi.isApiMode && _crmLogistId != null) ...[
                 OutlinedButton(
                   onPressed: () => Navigator.of(context).push<void>(
@@ -320,63 +315,6 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              TextFormField(
-                controller: _maxOrdersController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Лимит активных заявок',
-                  border: OutlineInputBorder(),
-                ),
-                validator: _positiveInt,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Уровень доступа',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              GpmSegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'standard', label: Text('Стандарт')),
-                  ButtonSegment(value: 'senior', label: Text('Старший')),
-                  ButtonSegment(value: 'admin', label: Text('Админ')),
-                ],
-                selected: {_accessLevel},
-                onSelectionChanged: gpmApi.isApiMode
-                    ? null
-                    : (selection) {
-                        setState(() => _accessLevel = selection.first);
-                      },
-              ),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Может публиковать заявки'),
-                value: _canPublishOrders,
-                onChanged: gpmApi.isApiMode
-                    ? null
-                    : (value) {
-                        setState(() => _canPublishOrders = value);
-                      },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Может согласовывать исполнителей'),
-                value: _canApproveWorkers,
-                onChanged: gpmApi.isApiMode
-                    ? null
-                    : (value) {
-                        setState(() => _canApproveWorkers = value);
-                      },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Уведомлять о новых заявках'),
-                value: _notifyNewOrders,
-                onChanged: (value) {
-                  setState(() => _notifyNewOrders = value);
-                },
-              ),
               if (!gpmApi.isApiMode) ...[
                 const SizedBox(height: 12),
                 TextFormField(

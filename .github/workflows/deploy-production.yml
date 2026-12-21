@@ -132,13 +132,18 @@ jobs:
         env:
           CREW_ATTENDANCE_MODE: ${{ inputs.crew_attendance || 'keep' }}
           PREVIEW_SYNC_MODE: ${{ inputs.registration_preview_sync || 'keep' }}
+          ADMIN_LOGIST_CRM_ID: ${{ secrets.GPM_APP_ADMIN_LOGIST_CRM_ID }}
         if: inputs.target == 'all' || inputs.target == 'backend'
         shell: bash
         run: |
+          if [[ -n "$ADMIN_LOGIST_CRM_ID" && ! "$ADMIN_LOGIST_CRM_ID" =~ ^[1-9][0-9]{0,8}$ ]]; then
+            echo "Invalid company administrator configuration" >&2
+            exit 1
+          fi
           ssh -o BatchMode=yes -o ConnectTimeout=15 \
             -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
             "${SSH_USER}@${BACKEND_HOST}" \
-            "DEPLOY_SHA='${GITHUB_SHA}' CREW_ATTENDANCE_MODE='$CREW_ATTENDANCE_MODE' PREVIEW_SYNC_MODE='$PREVIEW_SYNC_MODE' bash -se" <<'REMOTE'
+            "DEPLOY_SHA='${GITHUB_SHA}' CREW_ATTENDANCE_MODE='$CREW_ATTENDANCE_MODE' PREVIEW_SYNC_MODE='$PREVIEW_SYNC_MODE' ADMIN_LOGIST_CRM_ID='$ADMIN_LOGIST_CRM_ID' bash -se" <<'REMOTE'
           set -euo pipefail
 
           cd /opt/gpm/gpm_platform
@@ -218,7 +223,7 @@ jobs:
           "$NEW_VENV/bin/python" -m pip check
           "$NEW_VENV/bin/python" -m compileall -q app main.py tests
           "$NEW_VENV/bin/python" -m unittest discover -s tests -p 'test_*.py'
-          CREW_ATTENDANCE_MODE="$CREW_ATTENDANCE_MODE" PREVIEW_SYNC_MODE="$PREVIEW_SYNC_MODE" python3 - <<'PYFLAGS'
+          CREW_ATTENDANCE_MODE="$CREW_ATTENDANCE_MODE" PREVIEW_SYNC_MODE="$PREVIEW_SYNC_MODE" ADMIN_LOGIST_CRM_ID="$ADMIN_LOGIST_CRM_ID" python3 - <<'PYFLAGS'
           import os
           from pathlib import Path
           path = Path('/root/gpm-app-env')
@@ -236,6 +241,15 @@ jobs:
               lines = [line for line in lines if not line.startswith(key + '=')]
               lines.append(key + '=' + ('true' if mode == 'enable' else 'false'))
               changed = True
+          admin_id = os.environ.get('ADMIN_LOGIST_CRM_ID', '')
+          if admin_id:
+              import re
+              if not re.fullmatch(r'[1-9][0-9]{0,8}', admin_id):
+                  raise ValueError('Invalid administrator setting')
+              key = 'GPM_APP_ADMIN_LOGIST_CRM_ID'
+              lines = [line for line in lines if not line.startswith(key + '=')]
+              lines.append(key + '=' + admin_id)
+              changed = True
           if changed:
               temporary = path.with_name(path.name + '.pending')
               temporary.write_text('\n'.join(lines) + '\n')
@@ -246,6 +260,7 @@ jobs:
           . /root/gpm-app-env
           set +a
           "$NEW_VENV/bin/python" -c 'import app.app_orders_api as api; api.validate_runtime_configuration(); api.validate_account_source_configuration(); import fastapi, psycopg2, uvicorn, yaml'
+          "$NEW_VENV/bin/python" -c 'from app.logist_admin import verify_configured_admin; verify_configured_admin()'
 
           # The registration laboratory uses its own private SQLite directory.
           # Prepare only that new path for the existing runtime user; do not alter
