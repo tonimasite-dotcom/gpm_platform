@@ -4,3 +4,5 @@ Future<String> enableOrderPush(String publicKey) async => throw UnsupportedError
 );
 Future<void> disableOrderPush() async {}
 String? takeOrderChangeLink() => null;
+
+bool takeVerificationQueueLink() => false;

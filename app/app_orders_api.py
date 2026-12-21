@@ -6764,6 +6764,7 @@ async def post_my_verification(
     verification_type: str,
     request: Request,
     response: Response,
+    background_tasks: BackgroundTasks,
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
@@ -6774,6 +6775,8 @@ async def post_my_verification(
     submission = await asyncio.to_thread(
         submit_worker_verification, user, verification_type, payload
     )
+    if verification_type == "identity" and submission.get("status") == "pending":
+        background_tasks.add_task(order_push.notify_verification_submitted, submission["submission_id"])
     return {"success": True, "submission": submission}
 
 

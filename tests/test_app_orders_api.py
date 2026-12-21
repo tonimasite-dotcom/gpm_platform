@@ -1841,9 +1841,12 @@ class ActiveApiTests(unittest.TestCase):
                         "verification-logist", "strong-logist-password"
                     )["access_token"]
                 )
+                reviewer_device = {"session_id": logist["sid"], "logist_id": logist["sub"]}
+                self.assertFalse(api.order_push._active_verification_logist_session(reviewer_device))
                 with api.db_connection() as connection:
                     connection.execute("BEGIN IMMEDIATE")
                     api.crm_logist_ids.grant(connection, logist["sub"], assigned_by="test")
+                self.assertTrue(api.order_push._active_verification_logist_session(reviewer_device))
                 api.update_account_profile(
                     worker,
                     {
@@ -1877,6 +1880,7 @@ class ActiveApiTests(unittest.TestCase):
                 )
 
                 self.assertEqual(submission["status"], "pending")
+                self.assertTrue(api.order_push._pending_identity(submission["submission_id"]))
                 self.assertNotIn("data", submission)
                 self.assertNotIn("attachment_path", submission)
                 self.assertEqual(
@@ -1903,6 +1907,7 @@ class ActiveApiTests(unittest.TestCase):
                     api.get_account_profile(worker)["identity_status"], "verified"
                 )
                 self.assertEqual(api.list_worker_verifications(logist), [])
+                self.assertFalse(api.order_push._pending_identity(submission["submission_id"]))
 
                 api.update_account_profile(
                     worker, {"display_name": "Исполнитель После Изменения"}
@@ -1921,6 +1926,7 @@ class ActiveApiTests(unittest.TestCase):
                 )
                 self.assertEqual(npd["status"], "pending")
                 self.assertFalse(npd["has_attachment"])
+                self.assertFalse(api.order_push._pending_identity(npd["submission_id"]))
                 with self.assertRaises(HTTPException) as caught:
                     api.list_worker_verifications(worker)
                 self.assertEqual(caught.exception.status_code, 403)

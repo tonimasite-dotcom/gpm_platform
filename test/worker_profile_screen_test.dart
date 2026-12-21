@@ -7,6 +7,7 @@ import 'package:gpm_platform/screens/worker/worker_profile_screen.dart';
 import 'package:gpm_platform/services/gpm_api_service.dart';
 import 'package:gpm_platform/theme/gpm_theme.dart';
 import 'package:gpm_platform/widgets/context_help.dart';
+import 'package:gpm_platform/widgets/passport_photo_guide.dart';
 
 void main() {
   testWidgets('worker profile exposes editable data and moderation actions', (
@@ -66,5 +67,6 @@ void main() {
     await tester.tap(passportHelp);
     await tester.pumpAndSettle();
     expect(find.textContaining('основного разворота целиком'), findsOneWidget);
+    expect(find.byType(PassportPhotoGuide), findsOneWidget);
   });
 }

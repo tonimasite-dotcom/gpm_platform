@@ -273,7 +273,7 @@ class GpmApiService {
 
   Future<void> logout() async {
     final accessToken = _appAccessToken.trim();
-    if (isApiMode && _appRole == 'worker') {
+    if (isApiMode && (_appRole == 'worker' || _appRole == 'logist')) {
       unawaited(disableOrderPush().catchError((Object _) {}));
     }
     _clearLocalSession();
@@ -406,6 +406,21 @@ class GpmApiService {
 
   Future<void> unsubscribeFromOrderPush() async {
     await _authenticatedJsonRequest('/app-api/me/order-push/disable', method: 'POST');
+  }
+
+  Future<Map<String, dynamic>> getVerificationPushSettings() =>
+      _authenticatedJsonRequest('/app-api/me/verification-push');
+
+  Future<void> subscribeToVerificationPush(Map<String, dynamic> subscription) async {
+    await _authenticatedJsonRequest(
+      '/app-api/me/verification-push',
+      method: 'POST',
+      body: subscription,
+    );
+  }
+
+  Future<void> unsubscribeFromVerificationPush() async {
+    await _authenticatedJsonRequest('/app-api/me/verification-push/disable', method: 'POST');
   }
 
   Future<bool> isCompanyLogist() async =>

@@ -10,6 +10,7 @@ import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
 import '../../widgets/display_settings.dart';
 import '../../widgets/context_help.dart';
+import '../../widgets/passport_photo_guide.dart';
 import '../../utils/date_time_input_formatters.dart';
 import '../../widgets/quick_start_guide.dart';
 import '../../widgets/worker_rating.dart';
@@ -1123,6 +1124,8 @@ class _PassportDialogState extends State<_PassportDialog> {
                   'Для проверки используйте только закрытый тестовый контур. '
                   'Фотография будет храниться в защищенном серверном каталоге.',
                 ),
+                const SizedBox(height: 12),
+                const PassportPhotoGuide(),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _fullName,
