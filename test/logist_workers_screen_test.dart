@@ -131,6 +131,12 @@ void main() {
       await tester.tap(find.text('Как начать работу'));
       await tester.pumpAndSettle();
 
+      final publication = find.text(
+        companyLogist ? 'Найти заявку из TS' : 'Опубликовать заказ',
+      );
+      await tester.ensureVisible(publication);
+      await tester.tap(publication);
+      await tester.pumpAndSettle();
       expect(
         find.textContaining('CRM ID в TS'),
         companyLogist ? findsOneWidget : findsNothing,
@@ -139,7 +145,15 @@ void main() {
         find.textContaining('заполните черновик'),
         companyLogist ? findsNothing : findsOneWidget,
       );
+      await tester.tap(find.text('Понятно'));
+      await tester.pumpAndSettle();
+      final acceptance = find.text('Принять работу');
+      await tester.ensureVisible(acceptance);
+      await tester.tap(acceptance);
+      await tester.pumpAndSettle();
       expect(find.textContaining('оцените каждого'), findsOneWidget);
+      await tester.tap(find.text('Понятно'));
+      await tester.pumpAndSettle();
     }
   });
 
