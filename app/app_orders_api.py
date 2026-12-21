@@ -4199,13 +4199,22 @@ def patch_order_atomically(
     integration: bool,
     background_tasks: BackgroundTasks | None = None,
 ) -> dict[str, Any]:
-    if order_id.startswith("gpm-review-"):
-        from app.order_resubmission import patch_copy
-        return patch_copy(order_id, patch, actor=actor, integration=integration)
     init_db()
     actor_profile = None
     if actor is not None and str(actor.get("role") or "") == "logist":
         actor_profile = get_account_profile(actor)
+        # Match the existing CRM-only publication permission. Check the
+        # authenticated role before either normal or moderation-copy edits;
+        # status-only moderation and trusted CRM writes remain unchanged.
+        if (
+            not integration
+            and actor_profile.get("is_gpm_company_logist") is True
+            and set(patch) & ORDER_DRAFT_EDITABLE_FIELDS
+        ):
+            raise HTTPException(403, "Логисты Джи Пи Эм редактируют заявки только в CRM")
+    if order_id.startswith("gpm-review-"):
+        from app.order_resubmission import patch_copy
+        return patch_copy(order_id, patch, actor=actor, integration=integration)
     with db_connection() as connection:
         if not is_postgres_enabled():
             connection.execute("BEGIN IMMEDIATE")

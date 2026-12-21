@@ -10,6 +10,11 @@ import 'package:gpm_platform/widgets/worker_rating.dart';
 import 'worker_rating_v2_test.dart' show RatingUiApi;
 
 class RatingOrderUiApi extends RatingUiApi {
+  bool companyLogist = false;
+
+  @override
+  Future<bool> isCompanyLogist() async => companyLogist;
+
   final order = <String, dynamic>{
     'id': 'job-1',
     'external_order_id': 'job-1',
@@ -130,6 +135,46 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(finder);
     await tester.pumpAndSettle();
+  }
+
+  for (final company in [true, false]) {
+    testWidgets('only independent logists can edit orders (company=$company)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(900, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      api.companyLogist = company;
+      api.order['status'] = 'NEW';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildGpmTheme(),
+          home: const Scaffold(body: LogistOrdersScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Редактировать'), company ? findsNothing : findsOneWidget);
+      expect(find.text('Создать'), company ? findsNothing : findsOneWidget);
+      expect(find.text('Опубликовать'), findsOneWidget);
+      expect(find.text('Отклонить'), findsOneWidget);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildGpmTheme(),
+          home: LogistOrderDetailsScreen(order: api.order, onUpdate: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Редактировать заявку'),
+        company ? findsNothing : findsOneWidget,
+      );
+      expect(
+        find.text('Условия заявки редактируются в CRM.'),
+        company ? findsOneWidget : findsNothing,
+      );
+      expect(find.text('Отменить заявку'), findsOneWidget);
+    });
   }
 
   testWidgets(
