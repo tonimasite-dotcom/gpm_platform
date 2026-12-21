@@ -37,11 +37,25 @@ void main() {
     expect(find.text('Отправить заявку на подтверждение'), findsOneWidget);
     expect(find.text('Dev действия'), findsNothing);
 
-    await tester.tap(find.text('Как начать работу'));
+    expect(find.text('Как начать работу'), findsOneWidget);
+    expect(find.text('Заполнить профиль'), findsOneWidget);
+    final docsTile = find.text('Проверить документы');
+    await tester.ensureVisible(docsTile);
+    await tester.tap(docsTile);
     await tester.pumpAndSettle();
-    expect(find.textContaining('основного разворота паспорта'), findsWidgets);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.textContaining('основного разворота паспорта'), findsOneWidget);
     expect(find.textContaining('самозанятости (НПД)'), findsOneWidget);
+    await tester.tap(find.text('Понятно'));
+    await tester.pumpAndSettle();
+
+    final orderTile = find.text('Найти заявку');
+    await tester.ensureVisible(orderTile);
+    await tester.tap(orderTile);
+    await tester.pumpAndSettle();
     expect(find.textContaining('чат заявки'), findsOneWidget);
+    await tester.tap(find.text('Понятно'));
+    await tester.pumpAndSettle();
 
     final passportHelp = find.byWidgetPredicate(
       (widget) =>

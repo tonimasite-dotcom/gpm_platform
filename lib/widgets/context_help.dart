@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../help/help_topics.dart';
 import '../theme/gpm_theme.dart';
+import 'instruction_dialog.dart';
 
 class ContextHelpButton extends StatelessWidget {
   const ContextHelpButton({super.key, required this.topic});
@@ -12,26 +13,10 @@ class ContextHelpButton extends StatelessWidget {
     Tooltip.dismissAllToolTips();
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(topic.title),
-        scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final (index, paragraph) in topic.paragraphs.indexed)
-              Padding(
-                padding: EdgeInsets.only(top: index == 0 ? 0 : 12),
-                child: Text(paragraph),
-              ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Понятно'),
-          ),
-        ],
+      builder: (context) => InstructionDialog(
+        title: topic.title,
+        preview: topic.preview,
+        paragraphs: topic.paragraphs,
       ),
     );
   }
@@ -50,7 +35,8 @@ class ContextHelpButton extends StatelessWidget {
         child: IconButton(
           onPressed: () => _openHelp(context),
           icon: const Icon(Icons.help_outline_rounded, size: 20),
-          color: GpmColors.graphite,
+          color: GpmColors.yellowInk,
+          style: IconButton.styleFrom(backgroundColor: GpmColors.yellowSoft),
         ),
       ),
     );

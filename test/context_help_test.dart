@@ -51,6 +51,8 @@ void main() {
     await tester.tap(find.byType(ContextHelpButton));
     await tester.pumpAndSettle();
     expect(find.text(HelpTopics.passport.title), findsOneWidget);
+    expect(find.text('Главное'), findsOneWidget);
+    expect(find.text(HelpTopics.passport.preview), findsOneWidget);
     expect(find.textContaining('основного разворота целиком'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
