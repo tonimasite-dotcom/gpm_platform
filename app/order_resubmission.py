@@ -150,6 +150,7 @@ def patch_copy(order_id, patch, *, actor, integration):
     service = api()
     if integration or actor is None or actor.get("role") != "logist":
         raise HTTPException(403, "Only the owning logist can review this version")
+    profile = service.get_account_profile(actor)
     # Discover the parent without locking the child first. All reviewers and
     # resubmissions lock parent -> child, avoiding reversed-lock deadlocks.
     with service.db_connection() as connection:
@@ -162,7 +163,7 @@ def patch_copy(order_id, patch, *, actor, integration):
         parent = service.read_order_in_connection(connection, str(probe["moderation_parent_id"]),
                                                   for_update=True)
         draft = service.read_order_in_connection(connection, order_id, for_update=True)
-        if not parent or not draft or parent.get("logist_account_id") != actor.get("sub"):
+        if not parent or not draft or not service.logist_owns_order(parent, actor, profile=profile):
             raise HTTPException(403, "moderation owner mismatch")
         if (draft.get("moderation_state") != "pending"
                 or parent.get("pending_moderation_id") != order_id):
@@ -170,18 +171,23 @@ def patch_copy(order_id, patch, *, actor, integration):
         status = patch.get("status")
         if status is not None and status not in {"PROCESSED", "JUNK"}:
             raise HTTPException(422, "Invalid moderation decision")
-        normalized = service.validate_order_patch(draft, patch, actor=actor, integration=False)
+        normalized = service.validate_order_patch(
+            draft, patch, actor=actor, actor_profile=profile, integration=False,
+        )
         if not normalized:
             raise HTTPException(422, "empty moderation patch")
         draft.update({key: value for key, value in normalized.items() if key != "status"})
         if status == "PROCESSED":
+            service.logist_admin.require_action(connection, actor, "can_publish_orders")
             _guard(connection, parent)
             current = service.crm_sync_snapshot(parent)
             if not hmac.compare_digest(current["revision"], draft["moderation_base_revision"]):
                 raise HTTPException(409, "Published order changed; request a fresh moderation version")
             content = {key: value for key, value in draft.items()
                        if key in service.ORDER_DRAFT_EDITABLE_FIELDS and value != parent.get(key)}
-            content = service.validate_order_patch(parent, content, actor=actor, integration=False)
+            content = service.validate_order_patch(
+                parent, content, actor=actor, actor_profile=profile, integration=False,
+            )
             for key in service.CRM_SYNC_GEO_FIELDS:
                 if key in draft:
                     content[key] = draft[key]

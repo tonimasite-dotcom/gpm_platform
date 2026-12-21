@@ -21,7 +21,7 @@ from uuid import UUID, uuid4
 
 import yaml
 
-from app import crm_logist_ids, worker_payouts, worker_ratings
+from app import crm_logist_ids, logist_admin, worker_payouts, worker_ratings
 from app import assignment_confirmation, crew_storage, crew_flow, crew_confirmation, crew_routes, order_changes, order_push
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -2587,7 +2587,7 @@ def orders_for_user(
     username = str(user.get("sub") or "")
     if role == "client":
         orders = [order for order in orders if order.get("created_by") == username]
-    elif role == "logist":
+    elif role == "logist" and not logist_admin.is_admin_actor(user, profile):
         orders = [
             order
             for order in orders
@@ -3642,6 +3642,8 @@ def logist_owns_order(
     profile: dict[str, Any] | None = None,
 ) -> bool:
     account_id = str(user.get("sub") or "")
+    if logist_admin.is_admin_actor(user, profile):
+        return True
     routed_account_id = str(order.get("logist_account_id") or "")
     if routed_account_id:
         return routed_account_id == account_id
@@ -4118,6 +4120,16 @@ def persist_published_order(
             incoming["external_order_id"],
             for_update=True,
         )
+        if existing is None:
+            owner, limit = logist_admin.lock_new_order_policy(connection, incoming)
+            if owner is not None:
+                # A concurrent retry may have inserted the order while we
+                # waited for the owner lock. Existing orders are not capped.
+                existing = read_order_in_connection(
+                    connection, incoming["external_order_id"], for_update=True,
+                )
+                if existing is None:
+                    logist_admin.require_capacity(connection, owner, limit, incoming)
         if actor is not None and existing is not None:
             raise HTTPException(status_code=409, detail="order number already exists")
         if strict_crm_owner and existing is not None and existing.get("logist_account_id") != incoming.get("logist_account_id"):
@@ -4232,6 +4244,8 @@ def patch_order_atomically(
             raise HTTPException(status_code=422, detail="empty order patch")
         current_status = str(order.get("status") or "").upper()
         target_status = str(normalized_patch.get("status") or "").upper()
+        if actor is not None and not integration and current_status == "NEW" and target_status == "PROCESSED":
+            logist_admin.require_action(connection, actor, "can_publish_orders")
         if (
             target_status == "CONVERTED" and current_status != "CONVERTED"
             and worker_ratings.workers_without_review({**order, **normalized_patch})
@@ -4454,8 +4468,6 @@ ROLE_PROFILE_FIELDS = {
     | {
         "department",
         "cities",
-        "max_orders",
-        "notify_new_orders",
     },
 }
 
@@ -4518,11 +4530,6 @@ def default_profile(user: dict[str, Any]) -> dict[str, Any]:
         **common,
         "department": "operations",
         "cities": [],
-        "max_orders": 25,
-        "notify_new_orders": True,
-        "access_level": "standard",
-        "can_publish_orders": True,
-        "can_approve_workers": True,
     }
 
 
@@ -5116,8 +5123,13 @@ def get_account_profile(user: dict[str, Any]) -> dict[str, Any]:
             )
     result = {**default_profile(user), **profile}
     if role == "logist":
+        # Neither old self-saved preferences nor trusted policy values belong
+        # in an ordinary logist's editable profile response.
+        for field in logist_admin.PRIVATE_PROFILE_FIELDS:
+            result.pop(field, None)
         result["crm_logist_id"] = crm_id
         result["is_gpm_company_logist"] = crm_id is not None
+        result["is_gpm_admin"] = logist_admin.is_admin(crm_id)
     if role == "worker":
         result["nationality_recorded"] = "nationality" in profile
         latest = latest_worker_verifications(account_id)
@@ -5149,12 +5161,10 @@ def _clean_profile_value(field: str, value: Any) -> Any:
         if value == "":
             return ""
         return format_russian_phone(value)
-    if field in {"nationality", "notify_new_orders"}:
+    if field == "nationality":
         if not isinstance(value, bool):
             raise ValueError(f"{field} must be boolean")
         return value
-    if field == "max_orders":
-        return bounded_integer(value, field, minimum=1, maximum=500)
     if field == "cities":
         if not isinstance(value, list) or len(value) > 20:
             raise ValueError("cities must be a list")
@@ -5240,6 +5250,8 @@ def _write_profile_in_connection(connection: Any, account_id: str, data: dict[st
 def update_account_profile(user: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     role = str(user.get("role") or "")
     allowed = ROLE_PROFILE_FIELDS.get(role, set())
+    if role == "logist" and set(patch) & (logist_admin.PRIVATE_PROFILE_FIELDS | {"is_gpm_admin"}):
+        raise HTTPException(403, "Настройки логистов доступны только администратору GPM")
     if not patch or set(patch) - allowed:
         raise HTTPException(status_code=422, detail="unsupported or empty profile patch")
     try:
@@ -5645,6 +5657,7 @@ def decide_order_application_atomically(
         assigned = [str(item) for item in order.get("assigned_worker_ids") or []]
         worker_id = str(application.get("worker_id") or "")
         if normalized_decision == "APPROVED":
+            logist_admin.require_action(connection, user, "can_approve_workers")
             if application.get("decision_reason") == "order_changes_declined":
                 raise HTTPException(409, "Исполнитель отказался от новых условий")
             if application.get("decision_reason") == "assignment_declined":
@@ -6711,6 +6724,27 @@ async def patch_worker_profile_for_staff(worker_id: str, request: Request, autho
     patch = await bounded_json_payload(request, max_bytes=4096)
     profile = await asyncio.to_thread(staff_update_worker_profile, worker_id, patch, user)
     return {"profile": profile}
+
+
+@app.get("/app-api/admin/logists")
+async def get_admin_logists(
+    response: Response, authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    user = await authenticated_user(authorization)
+    return {"logists": await asyncio.to_thread(logist_admin.list_logists, user)}
+
+
+@app.patch("/app-api/admin/logists/{crm_id}")
+async def patch_admin_logist(
+    crm_id: int, request: Request, response: Response,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    user = await authenticated_user(authorization)
+    patch = await bounded_json_payload(request, max_bytes=2048)
+    policy = await asyncio.to_thread(logist_admin.update_policy, user, crm_id, patch)
+    return {"success": True, "policy": policy}
 
 
 @app.get("/app-api/me/profile")

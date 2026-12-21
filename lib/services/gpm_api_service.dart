@@ -452,6 +452,22 @@ class GpmApiService {
     throw StateError('Сервер не вернул профиль');
   }
 
+  Future<List<Map<String, dynamic>>> getAdminLogists() async {
+    final response = await _authenticatedJsonRequest('/app-api/admin/logists');
+    return _mapList(response['logists']);
+  }
+
+  Future<void> updateAdminLogistPolicy(
+    int crmId,
+    Map<String, dynamic> policy,
+  ) async {
+    await _authenticatedJsonRequest(
+      '/app-api/admin/logists/$crmId',
+      method: 'PATCH',
+      body: policy,
+    );
+  }
+
   Future<List<Map<String, dynamic>>> getMyVerifications() async {
     final response = await _authenticatedJsonRequest(
       '/app-api/me/verifications',
