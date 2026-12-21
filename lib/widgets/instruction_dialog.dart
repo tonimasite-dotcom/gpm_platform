@@ -9,11 +9,13 @@ class InstructionDialog extends StatelessWidget {
     required this.title,
     required this.preview,
     required this.paragraphs,
+    this.illustration,
   });
 
   final String title;
   final String preview;
   final List<String> paragraphs;
+  final Widget? illustration;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +49,10 @@ class InstructionDialog extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
+          if (illustration != null) ...[
+            illustration!,
+            const SizedBox(height: 16),
+          ],
           for (final (index, paragraph) in paragraphs.indexed)
             Padding(
               padding: EdgeInsets.only(top: index == 0 ? 0 : 12),

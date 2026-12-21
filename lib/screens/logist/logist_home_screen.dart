@@ -8,6 +8,8 @@ import 'logist_orders_screen.dart';
 import 'logist_analytics_screen.dart';
 import 'logist_profile_screen.dart';
 import 'logist_workers_screen.dart';
+import 'worker_verification_screen.dart';
+import '../../services/order_push_platform.dart';
 
 class LogistHomeScreen extends StatefulWidget {
   const LogistHomeScreen({super.key});
@@ -20,6 +22,29 @@ class _LogistHomeScreenState extends State<LogistHomeScreen> {
   int _currentIndex = 0;
   final Set<int> _visited = {0};
   late final Future<bool> _companyAccess = gpmApi.isCompanyLogist();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openLinkedQueue());
+  }
+
+  Future<void> _openLinkedQueue() async {
+    final session = gpmApi.sessionRevision;
+    try {
+      if (!await _companyAccess || !mounted || session != gpmApi.sessionRevision) return;
+      if (!takeVerificationQueueLink()) return;
+      setState(() {
+        _currentIndex = 1;
+        _visited.add(1);
+      });
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => const WorkerVerificationScreen()),
+      );
+    } catch (_) {
+      // A stale link must never reveal documents or prevent access to the app.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

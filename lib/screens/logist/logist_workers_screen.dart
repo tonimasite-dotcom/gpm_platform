@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../worker/worker_order_push_button.dart';
+
 import '../../main.dart' show gpmApi;
 import '../../widgets/adaptive_buttons.dart';
 import '../../widgets/worker_rating.dart';
@@ -137,6 +139,8 @@ class _LogistWorkersScreenState extends State<LogistWorkersScreen> {
             ),
           ),
         ),
+      if (gpmApi.isApiMode)
+        const WorkerOrderPushButton(verification: true),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: TextField(

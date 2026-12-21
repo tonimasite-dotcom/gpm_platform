@@ -77,6 +77,15 @@
     for (const notification of await reg.getNotifications()) notification.close();
   };
 
+  window.gpmTakeVerificationQueue = () => {
+    const url = new URL(location.href);
+    const value = url.searchParams.get("verification_queue");
+    if (value === null) return false;
+    url.searchParams.delete("verification_queue");
+    history.replaceState(history.state, "", url);
+    return value === "1";
+  };
+
   window.gpmTakeOrderChange = () => {
     const url = new URL(location.href);
     const id = url.searchParams.get("order_change");

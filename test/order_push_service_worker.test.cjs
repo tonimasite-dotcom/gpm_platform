@@ -71,3 +71,19 @@ test("a push click navigates the existing GPM window and focuses it", async () =
   assert.equal(focused, true);
   assert.deepEqual(opened, []);
 });
+
+test("passport push contains no applicant data and opens the review queue", async () => {
+  const { handlers, notifications, opened, click } = setup();
+  let pending;
+  handlers.push({
+    data: { json: () => ({ kind: "verification_queue", private_marker: "synthetic-private" }) },
+    waitUntil(promise) { pending = promise; },
+  });
+  await pending;
+  assert.equal(notifications[0].title, "Новый паспорт на проверку");
+  assert.doesNotMatch(JSON.stringify(notifications[0]), /synthetic-private/);
+  await click(notifications[0].options.data);
+  const target = new URL(opened[0]);
+  assert.equal(target.searchParams.get("verification_queue"), "1");
+  assert.equal(target.searchParams.has("order_change"), false);
+});

@@ -13,6 +13,18 @@ self.addEventListener("push", (event) => {
   } catch {
     return;
   }
+  if (payload?.kind === "verification_queue") {
+    event.waitUntil(self.registration.showNotification(
+      "Новый паспорт на проверку",
+      {
+        body: "Исполнитель отправил паспорт. Нажмите, чтобы открыть проверку документов.",
+        icon: "/icons/Icon-192.png",
+        tag: "gpm-verification-queue",
+        data: { verificationQueue: true },
+      },
+    ));
+    return;
+  }
   if (!payload || payload.kind !== "order_change" || !validOrderId(payload.order_id)) return;
 
   const number = typeof payload.order_number === "string" ? payload.order_number.slice(0, 80).trim() : "";
@@ -29,10 +41,15 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   const id = event.notification.data?.orderId;
+  const verification = event.notification.data?.verificationQueue === true;
   event.notification.close();
-  if (!validOrderId(id)) return;
+  if (!verification && !validOrderId(id)) return;
   const target = new URL("/", self.location.origin);
-  target.searchParams.set("order_change", id);
+  if (verification) {
+    target.searchParams.set("verification_queue", "1");
+  } else {
+    target.searchParams.set("order_change", id);
+  }
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const current = windows.find((client) => {

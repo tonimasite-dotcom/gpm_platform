@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../help/help_topics.dart';
 import '../theme/gpm_theme.dart';
 import 'instruction_dialog.dart';
+import 'passport_photo_guide.dart';
 
 class ContextHelpButton extends StatelessWidget {
   const ContextHelpButton({super.key, required this.topic});
@@ -17,6 +18,9 @@ class ContextHelpButton extends StatelessWidget {
         title: topic.title,
         preview: topic.preview,
         paragraphs: topic.paragraphs,
+        illustration: topic == HelpTopics.passport
+            ? const PassportPhotoGuide()
+            : null,
       ),
     );
   }

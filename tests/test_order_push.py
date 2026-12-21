@@ -1,13 +1,14 @@
+import asyncio
 import base64
 import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException, Response
 from py_vapid import Vapid
 import requests
 
@@ -113,3 +114,70 @@ class OrderPushTests(unittest.TestCase):
         self.assertEqual(headers["content-encoding"], "aes128gcm")
         self.assertEqual(headers["topic"], "synthetic-topic")
         self.assertNotIn(b"DEMO/108", args["data"])
+
+    def test_verification_notification_filters_devices_and_uses_generic_payload(self):
+        for name in ("active", "signed-out", "outsider"):
+            order_push._subscribe(
+                self.directory, {"sub": name, "sid": name},
+                subscription(f"https://fcm.googleapis.com/fcm/send/{name}"),
+                verification=True,
+            )
+        worker = {"sub": "worker", "sid": "worker-session"}
+        order_push._subscribe(self.directory, worker,
+                              subscription("https://fcm.googleapis.com/fcm/send/worker"))
+        with (
+            patch.object(order_push, "_directory", return_value=self.directory),
+            patch.object(order_push, "_pending_identity", side_effect=[False, True]),
+            patch.object(order_push, "_active_verification_logist_session",
+                         side_effect=lambda row: row["session_id"] == "active"),
+            patch.object(order_push, "_send") as send,
+        ):
+            order_push.notify_verification_submitted("synthetic-stale")
+            send.assert_not_called()
+            order_push.notify_verification_submitted("synthetic-pending")
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[2]["logist_id"], "active")
+            self.assertEqual(json.loads(send.call_args.args[3]), {"kind": "verification_queue"})
+        for name in ("signed-out", "outsider"):
+            self.assertFalse(order_push._subscribed(
+                self.directory, {"sub": name, "sid": name}, verification=True))
+        self.assertTrue(order_push._subscribed(self.directory, worker))
+
+    def test_same_device_switching_roles_replaces_old_subscription(self):
+        device = subscription("https://web.push.apple.com/synthetic-device")
+        worker = {"sub": "worker", "sid": "worker-session"}
+        reviewer = {"sub": "reviewer", "sid": "reviewer-session"}
+        order_push._subscribe(self.directory, worker, device)
+        order_push._subscribe(self.directory, reviewer, device, verification=True)
+        self.assertFalse(order_push._subscribed(self.directory, worker))
+        self.assertTrue(order_push._subscribed(self.directory, reviewer, verification=True))
+        order_push._subscribe(self.directory, worker, device)
+        self.assertFalse(order_push._subscribed(self.directory, reviewer, verification=True))
+
+    def test_only_successful_pending_identity_upload_enqueues_notification(self):
+        user = {"sub": "synthetic-worker", "role": "worker"}
+        submission = {"submission_id": "synthetic-review", "status": "pending"}
+        for kind in ("identity", "npd"):
+            with (
+                patch.object(api, "authenticated_user", AsyncMock(return_value=user)),
+                patch.object(api, "bounded_json_payload", AsyncMock(return_value={})),
+                patch.object(api, "submit_worker_verification", return_value=submission),
+            ):
+                tasks = BackgroundTasks()
+                result = asyncio.run(api.post_my_verification(
+                    kind, None, Response(), tasks, authorization="synthetic"))
+                self.assertEqual(result["submission"], submission)
+                self.assertEqual(len(tasks.tasks), int(kind == "identity"))
+                if kind == "identity":
+                    self.assertIs(tasks.tasks[0].func, order_push.notify_verification_submitted)
+                    self.assertEqual(tasks.tasks[0].args, ("synthetic-review",))
+        with (
+            patch.object(api, "authenticated_user", AsyncMock(return_value=user)),
+            patch.object(api, "bounded_json_payload", AsyncMock(return_value={})),
+            patch.object(api, "submit_worker_verification", side_effect=HTTPException(422)),
+        ):
+            tasks = BackgroundTasks()
+            with self.assertRaises(HTTPException):
+                asyncio.run(api.post_my_verification(
+                    "identity", None, Response(), tasks, authorization="synthetic"))
+            self.assertFalse(tasks.tasks)

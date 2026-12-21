@@ -9,6 +9,9 @@ external JSPromise<JSString> _enableOrderPush(JSString key);
 @JS('gpmDisableOrderPush')
 external JSPromise<JSAny?> _disableOrderPush();
 
+@JS('gpmTakeVerificationQueue')
+external JSBoolean _takeVerificationQueue();
+
 @JS('gpmTakeOrderChange')
 external JSString? _takeOrderChange();
 
@@ -23,3 +26,5 @@ Future<void> disableOrderPush() async {
 }
 
 String? takeOrderChangeLink() => _takeOrderChange()?.toDart;
+
+bool takeVerificationQueueLink() => _takeVerificationQueue().toDart;

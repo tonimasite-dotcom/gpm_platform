@@ -7,7 +7,9 @@ import '../../main.dart' show gpmApi;
 import '../../services/order_push_platform.dart';
 
 class WorkerOrderPushButton extends StatefulWidget {
-  const WorkerOrderPushButton({super.key});
+  const WorkerOrderPushButton({super.key, this.verification = false});
+
+  final bool verification;
 
   @override
   State<WorkerOrderPushButton> createState() => _WorkerOrderPushButtonState();
@@ -26,7 +28,9 @@ class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
 
   Future<void> _prepare() async {
     try {
-      final settings = await gpmApi.getOrderPushSettings();
+      final settings = widget.verification
+          ? await gpmApi.getVerificationPushSettings()
+          : await gpmApi.getOrderPushSettings();
       final publicKey = settings['public_key'];
       if (publicKey is! String || !mounted) return;
       final device = await prepareOrderPush(publicKey);
@@ -46,16 +50,23 @@ class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
     setState(() => _busy = true);
     try {
       if (wasEnabled) {
-        await gpmApi.unsubscribeFromOrderPush();
+        if (widget.verification) {
+          await gpmApi.unsubscribeFromVerificationPush();
+        } else {
+          await gpmApi.unsubscribeFromOrderPush();
+        }
         if (!mounted) return;
         setState(() => _enabled = false);
         await disableOrderPush();
       } else {
         final data = await enableOrderPush(_publicKey!);
         if (!mounted || session != gpmApi.sessionRevision) return;
-        await gpmApi.subscribeToOrderPush(
-          jsonDecode(data) as Map<String, dynamic>,
-        );
+        final subscription = jsonDecode(data) as Map<String, dynamic>;
+        if (widget.verification) {
+          await gpmApi.subscribeToVerificationPush(subscription);
+        } else {
+          await gpmApi.subscribeToOrderPush(subscription);
+        }
         if (mounted) setState(() => _enabled = true);
       }
     } catch (_) {
@@ -88,7 +99,9 @@ class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
             _enabled ? Icons.notifications_off_outlined : Icons.notifications_active_outlined,
           ),
           label: Text(
-            _enabled ? 'Выключить уведомления о правках' : 'Включить уведомления о правках',
+            widget.verification
+                ? (_enabled ? 'Выключить уведомления о паспортах' : 'Включить уведомления о паспортах')
+                : (_enabled ? 'Выключить уведомления о правках' : 'Включить уведомления о правках'),
           ),
         ),
       ),

@@ -1,4 +1,4 @@
-"""Web Push for worker order changes. State lives outside the GPM order database."""
+"""Web Push for worker order changes and company document reviewers."""
 
 import asyncio
 import base64
@@ -20,7 +20,7 @@ from py_vapid import Vapid
 from pywebpush import WebPushException, webpush
 import requests
 
-from app import crew_storage, order_changes
+from app import crew_storage, crm_logist_ids, order_changes
 
 
 PRODUCTION_STATE = Path("/opt/gpm/order-push")
@@ -76,6 +76,15 @@ def prepare(directory):
         connection.execute("""
             CREATE INDEX IF NOT EXISTS worker_subscriptions_by_worker
             ON worker_subscriptions(worker_id)
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS verification_logist_subscriptions (
+                session_id TEXT PRIMARY KEY,
+                logist_id TEXT NOT NULL,
+                endpoint TEXT NOT NULL UNIQUE,
+                p256dh TEXT NOT NULL,
+                auth TEXT NOT NULL
+            )
         """)
     db_path.chmod(0o600)
 
@@ -137,36 +146,49 @@ def _subscription(payload):
     return endpoint, keys["p256dh"], keys["auth"]
 
 
-def _subscribed(directory, user):
+def _subscription_target(verification=False):
+    return (
+        ("verification_logist_subscriptions", "logist_id")
+        if verification else ("worker_subscriptions", "worker_id")
+    )
+
+
+def _subscribed(directory, user, *, verification=False):
+    table, account = _subscription_target(verification)
     with _store(directory) as connection:
         return connection.execute(
-            "SELECT 1 FROM worker_subscriptions WHERE session_id=? AND worker_id=?",
+            f"SELECT 1 FROM {table} WHERE session_id=? AND {account}=?",
             (user["sid"], user["sub"]),
         ).fetchone() is not None
 
 
-def _subscribe(directory, user, payload):
+def _subscribe(directory, user, payload, *, verification=False):
     try:
         endpoint, p256dh, auth = _subscription(payload)
     except ValueError as error:
         raise HTTPException(422, "Не удалось зарегистрировать уведомления на этом устройстве") from error
+    table, account = _subscription_target(verification)
+    other_table, _ = _subscription_target(not verification)
     with _store(directory) as connection:
+        # A browser endpoint belongs to exactly one current account/session.
+        connection.execute(f"DELETE FROM {other_table} WHERE endpoint=?", (endpoint,))
         connection.execute(
-            "DELETE FROM worker_subscriptions WHERE endpoint=? AND session_id<>?",
+            f"DELETE FROM {table} WHERE endpoint=? AND session_id<>?",
             (endpoint, user["sid"]),
         )
-        connection.execute("""
-            INSERT INTO worker_subscriptions(session_id, worker_id, endpoint, p256dh, auth)
+        connection.execute(f"""
+            INSERT INTO {table}(session_id, {account}, endpoint, p256dh, auth)
             VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(session_id) DO UPDATE SET worker_id=excluded.worker_id,
+            ON CONFLICT(session_id) DO UPDATE SET {account}=excluded.{account},
                 endpoint=excluded.endpoint, p256dh=excluded.p256dh, auth=excluded.auth
         """, (user["sid"], user["sub"], endpoint, p256dh, auth))
 
 
-def _unsubscribe(directory, user):
+def _unsubscribe(directory, user, *, verification=False):
+    table, account = _subscription_target(verification)
     with _store(directory) as connection:
         connection.execute(
-            "DELETE FROM worker_subscriptions WHERE session_id=? AND worker_id=?",
+            f"DELETE FROM {table} WHERE session_id=? AND {account}=?",
             (user["sid"], user["sub"]),
         )
 
@@ -185,10 +207,26 @@ def _active_session(row):
     return expires_at is not None and expires_at > api.utc_now()
 
 
-def _remove_invalid(directory, row):
+def _active_verification_logist_session(row):
+    api = crew_storage.api()
+    with api.db_connection() as connection:
+        session = crew_storage.one(connection, f"""
+            SELECT s.expires_at FROM {api.SESSIONS_TABLE_NAME} s
+            JOIN {api.ACCOUNTS_TABLE_NAME} a ON a.account_id=s.account_id
+            JOIN {crm_logist_ids.MEMBERS} c ON c.account_id=a.account_id
+            WHERE s.session_id=? AND a.account_id=? AND a.is_active=TRUE
+                AND a.role='logist' AND c.enabled=TRUE AND s.revoked_at IS NULL
+                AND a.token_version=s.token_version
+        """, (row["session_id"], row["logist_id"]))
+    expires_at = api.parse_db_datetime(session["expires_at"]) if session else None
+    return expires_at is not None and expires_at > api.utc_now()
+
+
+def _remove_invalid(directory, row, *, verification=False):
+    table, _ = _subscription_target(verification)
     with _store(directory) as connection:
-        connection.execute("""
-            DELETE FROM worker_subscriptions
+        connection.execute(f"""
+            DELETE FROM {table}
             WHERE session_id=? AND endpoint=? AND p256dh=? AND auth=?
         """, (row["session_id"], row["endpoint"], row["p256dh"], row["auth"]))
 
@@ -259,6 +297,61 @@ def notify_order_edit(order_id, revision):
         LOG.warning("Order push task failed (%s)", type(error).__name__)
 
 
+def _pending_identity(submission_id):
+    api = crew_storage.api()
+    with api.db_connection() as connection:
+        return crew_storage.one(connection, f"""
+            SELECT submission_id FROM {api.WORKER_VERIFICATIONS_TABLE_NAME}
+            WHERE submission_id=? AND verification_type='identity' AND status='pending'
+        """, (submission_id,)) is not None
+
+
+def notify_verification_submitted(submission_id):
+    """Generic notification after a committed passport submission.
+
+    No worker identifiers, names, document data, or attachment references leave
+    the authenticated reviewer queue. Recheck active company membership on send.
+    """
+    try:
+        directory = _directory()
+        if directory is None or not _pending_identity(submission_id):
+            return
+        with _store(directory) as connection:
+            devices = connection.execute(
+                "SELECT * FROM verification_logist_subscriptions"
+            ).fetchall()
+        if not devices:
+            return
+        payload = json.dumps({"kind": "verification_queue"}, ensure_ascii=False)
+        vapid = Vapid.from_file(str(directory / KEY_NAME))
+        with requests.Session() as session:
+            session.trust_env = False
+            session.max_redirects = 0
+            for device in devices:
+                if not _active_verification_logist_session(device):
+                    _remove_invalid(directory, device, verification=True)
+                    continue
+                try:
+                    _send(session, vapid, device, payload, "gpm-verification-queue")
+                except WebPushException as error:
+                    if error.response is not None and error.response.status_code in {404, 410}:
+                        _remove_invalid(directory, device, verification=True)
+                    else:
+                        LOG.warning("Verification push provider did not accept a notification")
+                except (requests.RequestException, ValueError):
+                    LOG.warning("Verification push delivery failed")
+    except Exception as error:
+        LOG.warning("Verification push task failed (%s)", type(error).__name__)
+
+
+async def _verification_logist(authorization, response):
+    api = crew_storage.api()
+    response.headers["Cache-Control"] = "no-store"
+    user = await api.authenticated_user(authorization)
+    await asyncio.to_thread(api.require_company_logist, user)
+    return user
+
+
 async def _worker(authorization, response):
     api = crew_storage.api()
     response.headers["Cache-Control"] = "no-store"
@@ -295,6 +388,35 @@ def register(app):
         directory = _directory()
         if directory is not None:
             await asyncio.to_thread(_unsubscribe, directory, user)
+        return {"enabled": False}
+
+    @app.get("/app-api/me/verification-push")
+    async def verification_push_settings(response: Response, authorization: str | None = Header(default=None)):
+        user = await _verification_logist(authorization, response)
+        directory = _directory()
+        if directory is None:
+            return {"public_key": None, "enabled": False}
+        return {
+            "public_key": await asyncio.to_thread(_public_key, directory),
+            "enabled": await asyncio.to_thread(_subscribed, directory, user, verification=True),
+        }
+
+    @app.post("/app-api/me/verification-push")
+    async def enable_verification_push(request: Request, response: Response, authorization: str | None = Header(default=None)):
+        user = await _verification_logist(authorization, response)
+        directory = _directory()
+        if directory is None:
+            raise HTTPException(503, "Уведомления пока недоступны")
+        payload = await crew_storage.api().bounded_json_payload(request, max_bytes=4096)
+        await asyncio.to_thread(_subscribe, directory, user, payload, verification=True)
+        return {"enabled": True}
+
+    @app.post("/app-api/me/verification-push/disable")
+    async def disable_verification_push(response: Response, authorization: str | None = Header(default=None)):
+        user = await _verification_logist(authorization, response)
+        directory = _directory()
+        if directory is not None:
+            await asyncio.to_thread(_unsubscribe, directory, user, verification=True)
         return {"enabled": False}
 
 
