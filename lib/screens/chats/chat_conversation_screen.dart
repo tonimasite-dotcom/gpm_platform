@@ -597,7 +597,38 @@ class _ChatParticipantsPanel extends StatelessWidget {
             itemCount: participants.length,
             itemBuilder: (context, index) {
               final participant = participants[index];
-              final name = participant.name;
+              final name = participant.name.trim();
+              final isLeader =
+                  participant.isLeader && participant.role == ChatRole.worker;
+              if (isLeader) {
+                return Container(
+                  margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: GpmColors.yellowSoft,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: GpmColors.yellowLine),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        participant.roleLabel,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: GpmColors.yellowInk,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        name.isEmpty ? 'Имя не указано' : name,
+                        softWrap: true,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ],
+                  ),
+                );
+              }
               return ListTile(
                 dense: true,
                 title: Text(name.isEmpty ? participant.roleLabel : name),

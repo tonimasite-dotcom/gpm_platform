@@ -7,6 +7,7 @@ import '../../widgets/adaptive_buttons.dart';
 import '../../main.dart' show gpmApi;
 import '../../services/demo_storage.dart';
 import '../../theme/gpm_theme.dart';
+import '../../widgets/display_settings.dart';
 
 class ClientProfileScreen extends StatefulWidget {
   const ClientProfileScreen({super.key});
@@ -200,6 +201,8 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                     ? 'Юрлицо: реквизиты, контакт и способ оплаты'
                     : 'Физлицо: контактные данные и предпочтения',
               ),
+              const SizedBox(height: 16),
+              const DisplaySettings(),
               const SizedBox(height: 16),
               const Text(
                 'Тип клиента',

@@ -8,6 +8,7 @@ import '../../main.dart' show gpmApi;
 import '../../services/gpm_api_service.dart';
 import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
+import '../../widgets/display_settings.dart';
 import '../../widgets/context_help.dart';
 import '../../utils/date_time_input_formatters.dart';
 import '../../widgets/quick_start_guide.dart';
@@ -333,6 +334,8 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                             'После приемки проверьте начисление в «Финансах».',
                       ],
                     ),
+                    const SizedBox(height: 16),
+                    const DisplaySettings(),
                     const SizedBox(height: 16),
                     _Section(
                       title: 'Основные данные',

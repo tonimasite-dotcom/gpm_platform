@@ -142,6 +142,48 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('leader full name wraps and remains visible at large text sizes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const fullName = 'Александров Константин Александрович';
+    service.participants = const [
+      logist,
+      ChatParticipant(name: fullName, role: ChatRole.worker, isLeader: true),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(1.3)),
+          child: child!,
+        ),
+        home: const ChatConversationScreen(
+          threadId: 'chat-001/26-workerLogist',
+          role: ChatRole.logist,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final name = find.text(fullName);
+    expect(name, findsOneWidget);
+    expect(tester.widget<Text>(name).maxLines, isNull);
+    expect(tester.getSize(name).height, greaterThan(40));
+    expect(tester.getCenter(name).dx, lessThan(240));
+    expect(tester.takeException(), isNull);
+    service.participants = const [
+      logist,
+      ChatParticipant(name: '', role: ChatRole.worker, isLeader: true),
+    ];
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Имя не указано'), findsOneWidget);
+    expect(name, findsNothing);
+    await close(tester);
+  });
+
   testWidgets('mobile roster reflects assignment changes while open', (
     tester,
   ) async {

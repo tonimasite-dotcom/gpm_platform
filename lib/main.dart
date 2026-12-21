@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'help/display_preferences.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/client/client_home_screen.dart';
 import 'screens/logist/logist_home_screen.dart';
@@ -89,6 +90,7 @@ class _GpmAppState extends State<GpmApp> {
       locale: const Locale('ru', 'RU'),
       supportedLocales: const [Locale('ru', 'RU')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: (context, child) => DisplayTextScale(child: child!),
       home: gpmApi.requiresAuth && !gpmApi.hasAuthSession
           ? GpmLoginScreen(onSignedIn: _refreshSession)
           : DevRoleSwitcher(onSignedOut: _refreshSession),
