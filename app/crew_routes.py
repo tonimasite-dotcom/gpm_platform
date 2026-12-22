@@ -5,7 +5,7 @@ from fastapi import Header, Request, Response
 from app import crew_storage as s
 from app import crew_flow as flow
 from app import crew_confirmation as confirmation
-from app import crew_leader_sync
+from app import crew_leader_sync, crm_approved_workers_pilot
 
 
 def public_base(request):
@@ -104,7 +104,8 @@ def register(app):
         operation = body.get("operation")
         functions = {"export": confirmation.export, "link": confirmation.link_worker,
                      "roster": confirmation.sync_roster, "review": confirmation.crm_review, "enable": confirmation.crm_enable,
-                     "leader": crew_leader_sync.sync}
+                     "leader": crew_leader_sync.sync,
+                     crm_approved_workers_pilot.OPERATION: crm_approved_workers_pilot.snapshot}
         if operation not in functions:
             from fastapi import HTTPException
             raise HTTPException(422, "Неизвестное действие табеля")

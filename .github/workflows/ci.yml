@@ -68,6 +68,10 @@ jobs:
           php integrations/workstaff-test-crm/headless-crew/test_service.php
           php integrations/workstaff-test-crm/tests/worker_rate_test.php
           php integrations/workstaff-test-crm/tests/crm_logist_id_test.php
+          php integrations/workstaff-test-crm/worker-link/test_policy.php
+          php integrations/workstaff-test-crm/worker-link/test_preview_policy.php
+          php integrations/workstaff-test-crm/worker-link/test_preview_service.php
+          php integrations/workstaff-test-crm/assignment-sync/test_contract.php
           python -m py_compile integrations/workstaff-test-crm/crm-logist-id/prepare.py
           python -m py_compile integrations/workstaff-test-crm/worker-rate/install-worker-rate.py
 
