@@ -181,3 +181,103 @@ class OrderPushTests(unittest.TestCase):
                 asyncio.run(api.post_my_verification(
                     "identity", None, Response(), tasks, authorization="synthetic"))
             self.assertFalse(tasks.tasks)
+
+
+    def test_owner_and_passport_subscriptions_are_independent_on_one_device(self):
+        manager = {"sub": "logist", "sid": "manager-session"}
+        device = subscription("https://fcm.googleapis.com/fcm/send/manager")
+        order_push._subscribe(self.directory, manager, device, verification=True)
+        order_push._subscribe(self.directory, manager, device, owner=True)
+        self.assertTrue(order_push._subscribed(self.directory, manager, verification=True))
+        self.assertTrue(order_push._subscribed(self.directory, manager, owner=True))
+        self.assertTrue(order_push._unsubscribe(self.directory, manager, owner=True))
+        self.assertTrue(order_push._subscribed(self.directory, manager, verification=True))
+        self.assertFalse(order_push._subscribed(self.directory, manager, owner=True))
+        order_push._subscribe(self.directory, manager, device, owner=True)
+        self.assertTrue(order_push._unsubscribe(self.directory, manager, verification=True))
+        self.assertTrue(order_push._subscribed(self.directory, manager, owner=True))
+        self.assertFalse(order_push._unsubscribe(self.directory, manager, owner=True))
+
+        order_push._subscribe(self.directory, manager, device, verification=True)
+        order_push._subscribe(self.directory, manager, device, owner=True)
+        worker = {"sub": "worker", "sid": "worker-session"}
+        order_push._subscribe(self.directory, worker, device)
+        self.assertFalse(order_push._subscribed(self.directory, manager, verification=True))
+        self.assertFalse(order_push._subscribed(self.directory, manager, owner=True))
+        self.assertTrue(order_push._subscribed(self.directory, worker))
+
+    def test_assignment_refusal_notifies_only_routed_account_with_active_session(self):
+        for account, sid in [
+            ("owner", "owner-active"), ("owner", "owner-expired"),
+            ("admin", "admin"), ("other-logist", "other"), ("client", "client"),
+        ]:
+            order_push._subscribe(
+                self.directory, {"sub": account, "sid": sid},
+                subscription(f"https://fcm.googleapis.com/fcm/send/{sid}"), owner=True,
+            )
+        order = {
+            "id": "ORDER/1", "external_order_id": "ORDER/1", "status": "PROCESSED",
+            "logist_account_id": "owner", "created_by_role": "logist", "created_by": "other-logist",
+            "assigned_worker_ids": [],
+            "applications": [{
+                "worker_id": "synthetic-worker", "status": "REJECTED",
+                "decision_reason": "assignment_declined", "decided_at": "event-time",
+            }],
+        }
+        with (
+            patch.object(order_push, "_directory", return_value=self.directory),
+            patch.object(api, "get_order", return_value=order),
+            patch.object(order_push, "_active_assignment_owner_session",
+                         side_effect=lambda row, role: row["session_id"] != "owner-expired") as active,
+            patch.object(order_push, "_send") as send,
+        ):
+            order_push.notify_assignment_declined("ORDER/1", "synthetic-worker", "assignment_declined", "stale")
+            send.assert_not_called()
+            order_push.notify_assignment_declined("ORDER/1", "synthetic-worker", "assignment_declined", "event-time")
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[2]["account_id"], "owner")
+            payload = json.loads(send.call_args.args[3])
+            self.assertEqual(payload["kind"], "assignment_declined")
+            self.assertEqual(payload["order_number"], "ORDER/1")
+            self.assertNotIn("synthetic-worker", send.call_args.args[3])
+            self.assertTrue(all(call.args[1] == "logist" for call in active.call_args_list))
+            send.reset_mock()
+            order.update(created_by_role="client", created_by="client")
+            order_push.notify_assignment_declined("ORDER/1", "synthetic-worker", "assignment_declined", "event-time")
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[2]["account_id"], "client")
+            self.assertEqual(active.call_args.args[1], "client")
+
+    def test_cancelled_order_targets_only_previously_assigned_active_workers(self):
+        for worker in ("assigned", "signed-out", "pending", "unrelated"):
+            order_push._subscribe(
+                self.directory, {"sub": worker, "sid": worker},
+                subscription(f"https://fcm.googleapis.com/fcm/send/{worker}"),
+            )
+        order = {"id": "ORDER/2", "status": "IN_PROCESS"}
+        with (
+            patch.object(order_push, "_directory", return_value=self.directory),
+            patch.object(api, "get_order", return_value=order),
+            patch.object(order_push, "_active_session", side_effect=lambda row: row["session_id"] != "signed-out"),
+            patch.object(order_push, "_send") as send,
+        ):
+            order_push.notify_order_cancelled("ORDER/2", ["assigned", "signed-out"])
+            send.assert_not_called()
+            order["status"] = "JUNK"
+            order_push.notify_order_cancelled("ORDER/2", ["assigned", "assigned", "signed-out"])
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[2]["worker_id"], "assigned")
+            self.assertEqual(json.loads(send.call_args.args[3])["kind"], "order_cancelled")
+
+    def test_assignment_push_requires_logist_or_client(self):
+        for role in ("worker", "client", "logist"):
+            user = {"sub": "synthetic", "sid": "session", "role": role}
+            with patch.object(api, "authenticated_user", AsyncMock(return_value=user)):
+                if role == "worker":
+                    with self.assertRaises(HTTPException) as error:
+                        asyncio.run(order_push._assignment_owner_user("synthetic", Response()))
+                    self.assertEqual(error.exception.status_code, 403)
+                else:
+                    response = Response()
+                    self.assertEqual(asyncio.run(order_push._assignment_owner_user("synthetic", response)), user)
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")

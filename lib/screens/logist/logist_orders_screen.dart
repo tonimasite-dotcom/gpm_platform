@@ -19,6 +19,8 @@ import '../attendance/order_attendance.dart';
 import 'worker_profile_review_screen.dart';
 import '../client/client_create_order_screen.dart';
 import '../orders/order_draft_edit_screen.dart';
+import '../worker/worker_order_push_button.dart';
+import '../../services/order_push_platform.dart';
 
 class LogistOrdersScreen extends StatefulWidget {
   const LogistOrdersScreen({super.key});
@@ -38,6 +40,36 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
     super.initState();
     _ordersFuture = _loadOrders();
     _createOrderAccess = _loadCreateOrderAccess();
+    final linkedOrder = takeAssignmentOrderLink();
+    if (linkedOrder != null && gpmApi.requiresAuth) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openAssignmentOrder(linkedOrder));
+      });
+    }
+  }
+
+  Future<void> _openAssignmentOrder(String id) async {
+    final session = gpmApi.sessionRevision;
+    try {
+      final order = await gpmApi.getOrderById(id);
+      if (!mounted || session != gpmApi.sessionRevision) return;
+      if (order != null) {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => LogistOrderDetailsScreen(order: order, onUpdate: _refresh),
+          ),
+        );
+        if (mounted && session == gpmApi.sessionRevision) _refresh();
+        return;
+      }
+    } catch (_) {
+      // The order may be stale or no longer accessible to this session.
+    }
+    if (mounted && session == gpmApi.sessionRevision) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Заявка больше недоступна')),
+      );
+    }
   }
 
   Future<bool> _loadCreateOrderAccess() async => !await gpmApi.isCompanyLogist();
@@ -175,6 +207,7 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const WorkerOrderPushButton(assignmentOwner: true),
         FutureBuilder<bool>(
           future: _createOrderAccess,
           builder: (context, snapshot) {

@@ -25,6 +25,25 @@ self.addEventListener("push", (event) => {
     ));
     return;
   }
+  if (payload && ["assignment_declined", "order_cancelled"].includes(payload.kind)
+      && validOrderId(payload.order_id) && typeof payload.event_id === "string"
+      && /^[a-f0-9]{64}$/.test(payload.event_id)) {
+    const number = typeof payload.order_number === "string" ? payload.order_number.slice(0, 80).trim() : "";
+    const declined = payload.kind === "assignment_declined";
+    const title = declined ? "Исполнитель отказался от заявки" : "Заявка отменена";
+    event.waitUntil(self.registration.showNotification(
+      number ? title + " № " + number : title,
+      {
+        body: declined
+          ? "Место освободилось. Нажмите, чтобы открыть заявку."
+          : "Ваш выход отменен. Нажмите, чтобы открыть список заявок.",
+        icon: "/icons/Icon-192.png",
+        tag: "gpm-assignment:" + payload.event_id,
+        data: declined ? { ownerOrderId: payload.order_id } : { cancelledOrder: true },
+      },
+    ));
+    return;
+  }
   if (!payload || payload.kind !== "order_change" || !validOrderId(payload.order_id)) return;
 
   const number = typeof payload.order_number === "string" ? payload.order_number.slice(0, 80).trim() : "";
@@ -42,12 +61,16 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   const id = event.notification.data?.orderId;
   const verification = event.notification.data?.verificationQueue === true;
+  const ownerId = event.notification.data?.ownerOrderId;
+  const cancelled = event.notification.data?.cancelledOrder === true;
   event.notification.close();
-  if (!verification && !validOrderId(id)) return;
+  if (!verification && !cancelled && !validOrderId(id) && !validOrderId(ownerId)) return;
   const target = new URL("/", self.location.origin);
   if (verification) {
     target.searchParams.set("verification_queue", "1");
-  } else {
+  } else if (validOrderId(ownerId)) {
+    target.searchParams.set("assignment_order", ownerId);
+  } else if (!cancelled) {
     target.searchParams.set("order_change", id);
   }
   event.waitUntil((async () => {

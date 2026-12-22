@@ -28,3 +28,8 @@ Future<void> disableOrderPush() async {
 String? takeOrderChangeLink() => _takeOrderChange()?.toDart;
 
 bool takeVerificationQueueLink() => _takeVerificationQueue().toDart;
+
+@JS('gpmTakeAssignmentOrder')
+external JSString? _takeAssignmentOrder();
+
+String? takeAssignmentOrderLink() => _takeAssignmentOrder()?.toDart;

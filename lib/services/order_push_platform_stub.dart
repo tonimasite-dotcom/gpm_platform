@@ -6,3 +6,5 @@ Future<void> disableOrderPush() async {}
 String? takeOrderChangeLink() => null;
 
 bool takeVerificationQueueLink() => false;
+
+String? takeAssignmentOrderLink() => null;

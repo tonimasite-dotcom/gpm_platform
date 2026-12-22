@@ -11,6 +11,8 @@ import '../../utils/client_order_sort.dart';
 import '../orders/client_order_sort_sheet.dart';
 import '../attendance/order_attendance.dart';
 import '../orders/order_draft_edit_screen.dart';
+import '../worker/worker_order_push_button.dart';
+import '../../services/order_push_platform.dart';
 
 Map<String, dynamic> _applicationWorker(Map<String, dynamic> application) {
   final worker = application['worker'];
@@ -32,6 +34,36 @@ class _ClientOrdersScreenState extends State<ClientOrdersScreen> {
   void initState() {
     super.initState();
     _ordersFuture = gpmApi.getOrders();
+    final linkedOrder = takeAssignmentOrderLink();
+    if (linkedOrder != null && gpmApi.requiresAuth) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openAssignmentOrder(linkedOrder);
+      });
+    }
+  }
+
+  Future<void> _openAssignmentOrder(String id) async {
+    final session = gpmApi.sessionRevision;
+    try {
+      final order = await gpmApi.getOrderById(id);
+      if (!mounted || session != gpmApi.sessionRevision) return;
+      if (order != null) {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(builder: (_) => ClientOrderDetailsScreen(orderId: id)),
+        );
+        if (mounted && session == gpmApi.sessionRevision) {
+          setState(() => _ordersFuture = gpmApi.getOrders());
+        }
+        return;
+      }
+    } catch (_) {
+      // The order may be stale or no longer accessible to this session.
+    }
+    if (mounted && session == gpmApi.sessionRevision) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Заявка больше недоступна')),
+      );
+    }
   }
 
   Future<void> _showSortSheet() async {
@@ -62,13 +94,21 @@ class _ClientOrdersScreenState extends State<ClientOrdersScreen> {
         );
 
         if (orders.isEmpty) {
-          return const Center(
-            child: Text('У вас пока нет заказов.', textAlign: TextAlign.center),
+          return const Column(
+            children: [
+              WorkerOrderPushButton(assignmentOwner: true),
+              Expanded(
+                child: Center(
+                  child: Text('У вас пока нет заказов.', textAlign: TextAlign.center),
+                ),
+              ),
+            ],
           );
         }
 
         return Column(
           children: [
+            const WorkerOrderPushButton(assignmentOwner: true),
             Align(
               alignment: Alignment.centerRight,
               child: Padding(
