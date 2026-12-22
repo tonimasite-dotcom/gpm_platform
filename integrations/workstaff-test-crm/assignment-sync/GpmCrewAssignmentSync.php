@@ -26,6 +26,9 @@ class GpmCrewAssignmentSync
         }
 
         $sender = $this->sender($fresh);
+        if (GpmAssignmentPilot::selected($fresh)) {
+            return (new GpmAssignmentPilot())->sync($fresh, $sender);
+        }
         $snapshot = (new GpmTsWorkerTransport())->assignments((string) $fresh->order_number, $sender);
         $plan = $this->applySnapshot($fresh, $sender, $snapshot);
         if ($plan['deferred_count'] > 0) {
