@@ -34,6 +34,31 @@ class PreviewAvailabilityFlagsTests(unittest.TestCase):
             self.assertEqual(path.read_text(), original+"GPM_REGISTRATION_PREVIEW_CRM_ENABLED=true\n")
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
+    def test_assignment_toggle_preserves_preview_crew_and_other_settings(self):
+        script = self.script()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runtime-env"
+            original = (
+                "PRIVATE_FIXTURE=value\n"
+                "GPM_APP_CREW_ATTENDANCE_ENABLED=true\n"
+                "GPM_REGISTRATION_PREVIEW_CRM_ENABLED=false\n"
+            )
+            path.write_text(original)
+            with patch.dict(os.environ, {
+                "GPM_FLAGS_FIXTURE": str(path),
+                "CREW_ATTENDANCE_MODE": "keep",
+                "PREVIEW_SYNC_MODE": "keep",
+                "ADMIN_LOGIST_CRM_ID": "",
+                "TS_ASSIGNMENT_SYNC_MODE": "enable",
+            }):
+                exec(script, {})
+                flag = "GPM_TS_APPROVED_WORKERS_SYNC_ENABLED"
+                self.assertEqual(path.read_text(), original + f"{flag}=true\n")
+                os.environ["TS_ASSIGNMENT_SYNC_MODE"] = "disable"
+                exec(script, {})
+                self.assertEqual(path.read_text(), original + f"{flag}=false\n")
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
     def test_keep_does_not_rewrite_and_invalid_mode_cannot_mutate(self):
         script = self.script()
         with tempfile.TemporaryDirectory() as directory:

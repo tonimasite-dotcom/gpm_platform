@@ -5,7 +5,7 @@ from fastapi import Header, Request, Response
 from app import crew_storage as s
 from app import crew_flow as flow
 from app import crew_confirmation as confirmation
-from app import crew_leader_sync
+from app import crew_leader_sync, crm_approved_workers_pilot
 
 
 def public_base(request):
@@ -104,8 +104,18 @@ def register(app):
         operation = body.get("operation")
         functions = {"export": confirmation.export, "link": confirmation.link_worker,
                      "roster": confirmation.sync_roster, "review": confirmation.crm_review, "enable": confirmation.crm_enable,
-                     "leader": crew_leader_sync.sync}
+                     "leader": crew_leader_sync.sync,
+                     crm_approved_workers_pilot.OPERATION: crm_approved_workers_pilot.snapshot,
+                     crm_approved_workers_pilot.LIVE_OPERATION: crm_approved_workers_pilot.live_snapshot}
         if operation not in functions:
             from fastapi import HTTPException
             raise HTTPException(422, "Неизвестное действие табеля")
         return await asyncio.to_thread(functions[operation], order_id, body)
+
+    @app.post("/app-api/integration/ts-worker-statuses")
+    async def ts_worker_statuses(request: Request, response: Response,
+                                 x_gpm_app_token: str | None = Header(default=None)):
+        s.api().check_token(x_gpm_app_token)
+        response.headers["Cache-Control"] = "no-store"
+        body = await s.api().bounded_json_payload(request, max_bytes=1024)
+        return await asyncio.to_thread(crm_approved_workers_pilot.worker_statuses, body, x_gpm_app_token)
