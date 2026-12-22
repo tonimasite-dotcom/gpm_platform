@@ -138,6 +138,33 @@ class ApprovedWorkersPilotTests(unittest.TestCase):
         self.error(409, confirmation.link_worker, self.order["id"], {**link, "crm_worker_id": "101"})
         self.assertEqual(self.transfer()["rows"], [{"crm_worker_id": "102", "verifications": {}}])
 
+    def test_live_assignment_keeps_order_owner_and_requires_its_enable_flag(self):
+        self.approved()
+        body = {**self.body, "operation": pilot.LIVE_OPERATION}
+        with patch.object(api, "is_production_environment", return_value=True):
+            self.error(503, pilot.live_snapshot, self.order["id"], body)
+            with patch.dict(os.environ, {pilot.LIVE_FLAG: "true"}):
+                live = pilot.live_snapshot(self.order["id"], body)
+                self.assertEqual([row["crm_worker_id"] for row in live["rows"]], ["101"])
+                self.error(403, pilot.live_snapshot, self.order["id"], {**body, "sender_crm_id": "2"})
+                self.error(503, pilot.snapshot, self.order["id"], self.body)
+
+    def test_linked_worker_statuses_are_paginated_and_do_not_expose_phones(self):
+        payload = {"source_instance": api.CRM_SYNC_INSTANCE, "cursor": ""}
+        self.error(503, pilot.worker_statuses, payload, "synthetic-key")
+        with patch.dict(os.environ, {pilot.LIVE_FLAG: "true"}):
+            self.error(403, pilot.worker_statuses, {**payload, "source_instance": "https://example.invalid"}, "synthetic-key")
+            self.error(422, pilot.worker_statuses, {**payload, "cursor": "bad"}, "synthetic-key")
+            with patch.object(pilot, "_worker_phones", return_value={"leader": "+12025550183"}):
+                snapshot = pilot.worker_statuses(payload, "synthetic-key")
+                self.assertEqual(snapshot["protocol"], pilot.STATUS_PROTOCOL)
+                self.assertEqual(snapshot["next_cursor"], "")
+                self.assertEqual([row["crm_worker_id"] for row in snapshot["rows"]], ["101"])
+                self.assertEqual(set(snapshot["rows"][0]), {"crm_worker_id", "profile_id", "phone_proof", "verifications"})
+                self.assertNotIn("+12025550183", json.dumps(snapshot))
+            with patch.object(pilot, "_worker_phones", return_value={"leader": "+12025550183", "member": "+12025550183"}):
+                self.assertEqual(pilot.worker_statuses(payload, "synthetic-key")["rows"], [])
+
     def test_refused_or_removed_worker_not_sent(self):
         self.approved()
         order = api.get_order(self.order["id"])

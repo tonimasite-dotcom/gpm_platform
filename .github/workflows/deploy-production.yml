@@ -31,6 +31,16 @@ on:
           - enable
           - disable
 
+      ts_assignment_sync:
+        description: Approved assignments and linked worker statuses for TS
+        required: true
+        default: keep
+        type: choice
+        options:
+          - keep
+          - enable
+          - disable
+
 permissions:
   contents: read
 
@@ -132,6 +142,7 @@ jobs:
         env:
           CREW_ATTENDANCE_MODE: ${{ inputs.crew_attendance || 'keep' }}
           PREVIEW_SYNC_MODE: ${{ inputs.registration_preview_sync || 'keep' }}
+          TS_ASSIGNMENT_SYNC_MODE: ${{ inputs.ts_assignment_sync || 'keep' }}
           ADMIN_LOGIST_CRM_ID: ${{ secrets.GPM_APP_ADMIN_LOGIST_CRM_ID }}
         if: inputs.target == 'all' || inputs.target == 'backend'
         shell: bash
@@ -143,7 +154,7 @@ jobs:
           ssh -o BatchMode=yes -o ConnectTimeout=15 \
             -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
             "${SSH_USER}@${BACKEND_HOST}" \
-            "DEPLOY_SHA='${GITHUB_SHA}' CREW_ATTENDANCE_MODE='$CREW_ATTENDANCE_MODE' PREVIEW_SYNC_MODE='$PREVIEW_SYNC_MODE' ADMIN_LOGIST_CRM_ID='$ADMIN_LOGIST_CRM_ID' bash -se" <<'REMOTE'
+            "DEPLOY_SHA='${GITHUB_SHA}' CREW_ATTENDANCE_MODE='$CREW_ATTENDANCE_MODE' PREVIEW_SYNC_MODE='$PREVIEW_SYNC_MODE' TS_ASSIGNMENT_SYNC_MODE='$TS_ASSIGNMENT_SYNC_MODE' ADMIN_LOGIST_CRM_ID='$ADMIN_LOGIST_CRM_ID' bash -se" <<'REMOTE'
           set -euo pipefail
 
           cd /opt/gpm/gpm_platform
@@ -223,13 +234,14 @@ jobs:
           "$NEW_VENV/bin/python" -m pip check
           "$NEW_VENV/bin/python" -m compileall -q app main.py tests
           env -u ADMIN_LOGIST_CRM_ID -u GPM_APP_ADMIN_LOGIST_CRM_ID "$NEW_VENV/bin/python" -m unittest discover -s tests -p 'test_*.py'
-          CREW_ATTENDANCE_MODE="$CREW_ATTENDANCE_MODE" PREVIEW_SYNC_MODE="$PREVIEW_SYNC_MODE" ADMIN_LOGIST_CRM_ID="$ADMIN_LOGIST_CRM_ID" python3 - <<'PYFLAGS'
+          CREW_ATTENDANCE_MODE="$CREW_ATTENDANCE_MODE" PREVIEW_SYNC_MODE="$PREVIEW_SYNC_MODE" TS_ASSIGNMENT_SYNC_MODE="$TS_ASSIGNMENT_SYNC_MODE" ADMIN_LOGIST_CRM_ID="$ADMIN_LOGIST_CRM_ID" python3 - <<'PYFLAGS'
           import os
           from pathlib import Path
           path = Path('/root/gpm-app-env')
           values = {
               'GPM_APP_CREW_ATTENDANCE_ENABLED': os.environ['CREW_ATTENDANCE_MODE'],
               'GPM_REGISTRATION_PREVIEW_CRM_ENABLED': os.environ['PREVIEW_SYNC_MODE'],
+              'GPM_TS_APPROVED_WORKERS_SYNC_ENABLED': os.environ['TS_ASSIGNMENT_SYNC_MODE'],
           }
           lines = path.read_text().splitlines()
           changed = False
