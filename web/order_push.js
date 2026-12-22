@@ -86,6 +86,15 @@
     return value === "1";
   };
 
+  window.gpmTakeAssignmentOrder = () => {
+    const url = new URL(location.href);
+    const id = url.searchParams.get("assignment_order");
+    if (id === null) return null;
+    url.searchParams.delete("assignment_order");
+    history.replaceState(history.state, "", url);
+    return id.length > 0 && id.length <= 300 ? id : null;
+  };
+
   window.gpmTakeOrderChange = () => {
     const url = new URL(location.href);
     const id = url.searchParams.get("order_change");

@@ -10,6 +10,7 @@ import 'screens/client/client_home_screen.dart';
 import 'screens/logist/logist_home_screen.dart';
 import 'screens/worker/worker_home_screen.dart';
 import 'services/gpm_api_service.dart';
+import 'services/order_push_platform.dart';
 import 'services/chat_service.dart';
 import 'services/supabase_compat.dart';
 import 'theme/gpm_theme.dart';
@@ -245,6 +246,9 @@ class _GpmHeader extends StatelessWidget {
               IconButton(
                 tooltip: 'Выйти',
                 onPressed: () {
+                  if (gpmApi.currentRole == 'client') {
+                    unawaited(disableOrderPush().catchError((Object _) {}));
+                  }
                   unawaited(gpmApi.logout());
                   chatService = ChatService(api: gpmApi);
                   onSignedOut();

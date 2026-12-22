@@ -87,3 +87,22 @@ test("passport push contains no applicant data and opens the review queue", asyn
   assert.equal(target.searchParams.get("verification_queue"), "1");
   assert.equal(target.searchParams.has("order_change"), false);
 });
+
+
+test("refusal notification opens the owner order, cancellation opens the list", async () => {
+  const { handlers, notifications, opened, click } = setup();
+  const id = "ORDER/1";
+  for (const kind of ["assignment_declined", "order_cancelled"]) {
+    let pending;
+    handlers.push({
+      data: { json: () => ({ kind, order_id: id, order_number: "1", event_id: "a".repeat(64) }) },
+      waitUntil(promise) { pending = promise; },
+    });
+    await pending;
+    await click(notifications.at(-1).options.data);
+  }
+  assert.equal(notifications[0].title, "Исполнитель отказался от заявки № 1");
+  assert.equal(new URL(opened[0]).searchParams.get("assignment_order"), id);
+  assert.equal(notifications[1].title, "Заявка отменена № 1");
+  assert.equal(new URL(opened[1]).search, "");
+});

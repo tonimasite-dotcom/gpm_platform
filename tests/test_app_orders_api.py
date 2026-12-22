@@ -626,7 +626,11 @@ class ActiveApiTests(unittest.TestCase):
                 api.decide_order_application_atomically(order_id, "a2", "APPROVED", logist)
             self.assertEqual(premature.exception.status_code, 409)
 
-            declined = api.decide_worker_terms_atomically(order_id, worker, revision, False)
+            refusal_push = BackgroundTasks()
+            declined = api.decide_worker_terms_atomically(order_id, worker, revision, False, refusal_push)
+            self.assertEqual(len(refusal_push.tasks), 1)
+            self.assertIs(refusal_push.tasks[0].func, api.order_push.notify_assignment_declined)
+            self.assertEqual(refusal_push.tasks[0].args[:3], (order_id, worker["sub"], "order_changes_declined"))
             self.assertEqual(declined["status"], "PROCESSED")
             self.assertEqual(declined["worker_application_status"], "REJECTED")
             self.assertFalse(declined["is_assigned_to_worker"])
@@ -711,7 +715,15 @@ class ActiveApiTests(unittest.TestCase):
             saved = api.get_order(declined_order_id)
             own = api.order_for_user(saved, worker)
             decline_revision = own["worker_assignment_confirmation"]["revision"]
-            declined = api.decide_worker_assignment_atomically(declined_order_id, worker, decline_revision, False)
+            refusal_push = BackgroundTasks()
+            declined = api.decide_worker_assignment_atomically(
+                declined_order_id, worker, decline_revision, False, refusal_push,
+            )
+            self.assertEqual(len(refusal_push.tasks), 1)
+            self.assertIs(refusal_push.tasks[0].func, api.order_push.notify_assignment_declined)
+            self.assertEqual(refusal_push.tasks[0].args[:3], (
+                declined_order_id, worker["sub"], "assignment_declined",
+            ))
             self.assertFalse(declined["is_assigned_to_worker"])
             self.assertEqual(declined["status"], "PROCESSED")
             saved = api.get_order(declined_order_id)
@@ -720,9 +732,10 @@ class ActiveApiTests(unittest.TestCase):
             self.assertEqual(visible["assignment_confirmation_status"], "DECLINED")
             self.assertEqual(visible["decision_reason"], "assignment_declined")
             repeated_decline = api.decide_worker_assignment_atomically(
-                declined_order_id, worker, decline_revision, False,
+                declined_order_id, worker, decline_revision, False, refusal_push,
             )
             self.assertIsNone(repeated_decline)
+            self.assertEqual(len(refusal_push.tasks), 1)
 
     def test_logist_cannot_edit_client_facing_prices(self) -> None:
         order = api.normalize_external_order(sample_payload())
@@ -1076,6 +1089,37 @@ class ActiveApiTests(unittest.TestCase):
                 token_hashes,
                 {api.invitation_token_hash(item["token"]) for item in invitations},
             )
+
+    def test_cancelled_order_enqueues_once_and_only_for_assignments_after_commit(self) -> None:
+        logist = {"sub": "logist-1", "role": "logist"}
+        with tempfile.TemporaryDirectory() as temp_dir, patch.dict(os.environ, {
+            "GPM_APP_SQLITE_DB_FILE": os.path.join(temp_dir, "orders.sqlite3"),
+            "GPM_APP_DATABASE_URL": "",
+            "DATABASE_URL": "",
+        }):
+            order = api.normalize_external_order(sample_payload())
+            order.update(
+                logist_account_id=logist["sub"], status="IN_PROCESS",
+                assigned_worker_ids=["worker-1", "worker-2"],
+                applications=[
+                    {"id": "a1", "worker_id": "worker-1", "status": "APPROVED"},
+                    {"id": "a2", "worker_id": "worker-2", "status": "APPROVED"},
+                    {"id": "a3", "worker_id": "pending", "status": "PENDING"},
+                ],
+            )
+            api.save_order(order)
+            tasks = BackgroundTasks()
+            result = api.patch_order_atomically(order["id"], {"status": "JUNK"},
+                                                actor=logist, integration=False, background_tasks=tasks)
+            self.assertEqual(result["status"], "JUNK")
+            self.assertEqual(api.get_order(order["id"])["status"], "JUNK")
+            self.assertEqual(len(tasks.tasks), 1)
+            self.assertIs(tasks.tasks[0].func, api.order_push.notify_order_cancelled)
+            self.assertEqual(tasks.tasks[0].args[0], order["id"])
+            self.assertCountEqual(tasks.tasks[0].args[1], ["worker-1", "worker-2"])
+            api.patch_order_atomically(order["id"], {"status": "JUNK"},
+                                       actor=logist, integration=False, background_tasks=tasks)
+            self.assertEqual(len(tasks.tasks), 1)
 
     def test_terminal_order_cannot_be_cancelled(self) -> None:
         order = api.normalize_external_order(

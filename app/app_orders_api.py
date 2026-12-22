@@ -4213,6 +4213,7 @@ def patch_order_atomically(
 ) -> dict[str, Any]:
     init_db()
     actor_profile = None
+    cancelled_workers = []
     if actor is not None and str(actor.get("role") or "") == "logist":
         actor_profile = get_account_profile(actor)
         # Match the existing CRM-only publication permission. Check the
@@ -4244,6 +4245,8 @@ def patch_order_atomically(
             raise HTTPException(status_code=422, detail="empty order patch")
         current_status = str(order.get("status") or "").upper()
         target_status = str(normalized_patch.get("status") or "").upper()
+        if target_status == "JUNK" and current_status != "JUNK":
+            cancelled_workers = crew_storage.assigned(order)
         if actor is not None and not integration and current_status == "NEW" and target_status == "PROCESSED":
             logist_admin.require_action(connection, actor, "can_publish_orders")
         if (
@@ -4322,8 +4325,11 @@ def patch_order_atomically(
             )
         if is_postgres_enabled():
             connection.commit()
-    if terms_changed and background_tasks is not None:
-        background_tasks.add_task(order_push.notify_order_edit, str(order["id"]), order_changes.revision(order))
+    if background_tasks is not None:
+        if cancelled_workers:
+            background_tasks.add_task(order_push.notify_order_cancelled, str(order["id"]), cancelled_workers)
+        elif terms_changed:
+            background_tasks.add_task(order_push.notify_order_edit, str(order["id"]), order_changes.revision(order))
     return order
 
 
@@ -5490,7 +5496,7 @@ def withdraw_worker_from_order(connection, order, worker_id, *, reason):
         order.pop("recruitment_closed_by", None)
 
 
-def decide_worker_terms_atomically(order_id, user, revision, accepted):
+def decide_worker_terms_atomically(order_id, user, revision, accepted, background_tasks=None):
     require_role(user, "worker")
     account_id = str(user.get("sub") or "")
     init_db()
@@ -5503,6 +5509,7 @@ def decide_worker_terms_atomically(order_id, user, revision, accepted):
         notice = order_changes.notice(order, account_id)
         if notice is None or notice["revision"] != revision:
             raise HTTPException(409, "Заявка обновилась. Проверьте текущие условия")
+        declined_assignment = not accepted and account_id in crew_storage.assigned(order)
         if not accepted:
             withdraw_worker_from_order(connection, order, account_id, reason="order_changes_declined")
         order_changes.clear(order, account_id)
@@ -5515,10 +5522,14 @@ def decide_worker_terms_atomically(order_id, user, revision, accepted):
         )
         if not _is_sqlite_connection(connection):
             connection.commit()
+    if declined_assignment and background_tasks is not None:
+        application = _worker_application(order, account_id) or {}
+        background_tasks.add_task(order_push.notify_assignment_declined, str(order["id"]), account_id,
+                                  "order_changes_declined", application.get("decided_at"))
     return order_for_user(order, user)
 
 
-def decide_worker_assignment_atomically(order_id, user, revision, accepted):
+def decide_worker_assignment_atomically(order_id, user, revision, accepted, background_tasks=None):
     require_role(user, "worker")
     account_id = str(user.get("sub") or "")
     decision = "CONFIRMED" if accepted else "DECLINED"
@@ -5557,6 +5568,9 @@ def decide_worker_assignment_atomically(order_id, user, revision, accepted):
         )
         if not _is_sqlite_connection(connection):
             connection.commit()
+    if not accepted and background_tasks is not None:
+        background_tasks.add_task(order_push.notify_assignment_declined, str(order["id"]), account_id,
+                                  "assignment_declined", application.get("decided_at"))
     return order_for_user(order, user)
 
 
@@ -7129,6 +7143,7 @@ async def complete_my_guest_attendance(
 async def decide_my_order_assignment(
     order_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     user = await authenticated_user(authorization)
@@ -7137,7 +7152,9 @@ async def decide_my_order_assignment(
     accepted = payload.get("accepted")
     if set(payload) != {"revision", "accepted"} or not isinstance(revision, str) or not isinstance(accepted, bool):
         raise HTTPException(422, "Укажите версию назначения и решение")
-    order = await asyncio.to_thread(decide_worker_assignment_atomically, order_id, user, revision, accepted)
+    order = await asyncio.to_thread(
+        decide_worker_assignment_atomically, order_id, user, revision, accepted, background_tasks,
+    )
     return {"success": True, "order": order}
 
 
@@ -7145,6 +7162,7 @@ async def decide_my_order_assignment(
 async def decide_my_order_terms(
     order_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     user = await authenticated_user(authorization)
@@ -7153,7 +7171,9 @@ async def decide_my_order_terms(
     accepted = payload.get("accepted")
     if set(payload) != {"revision", "accepted"} or not isinstance(revision, str) or not isinstance(accepted, bool):
         raise HTTPException(422, "Укажите версию заявки и решение")
-    order = await asyncio.to_thread(decide_worker_terms_atomically, order_id, user, revision, accepted)
+    order = await asyncio.to_thread(
+        decide_worker_terms_atomically, order_id, user, revision, accepted, background_tasks,
+    )
     return {"success": True, "order": order}
 
 
@@ -7314,10 +7334,11 @@ async def update_crm_sync_order(
 async def update_order(
     order_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     x_gpm_app_token: str | None = Header(default=None),
 ) -> dict[str, Any]:
     check_token(x_gpm_app_token)
-    return await update_order_payload(order_id, request, integration=True)
+    return await update_order_payload(order_id, request, integration=True, background_tasks=background_tasks)
 
 
 @app.patch("/app-api/me/orders/{order_id:path}")
