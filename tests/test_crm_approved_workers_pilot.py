@@ -138,7 +138,7 @@ class ApprovedWorkersPilotTests(unittest.TestCase):
         self.error(409, confirmation.link_worker, self.order["id"], {**link, "crm_worker_id": "101"})
         self.assertEqual(self.transfer()["rows"], [{"crm_worker_id": "102", "verifications": {}}])
 
-
+    def test_refused_or_removed_worker_not_sent(self):
         self.approved()
         order = api.get_order(self.order["id"])
         revision = order["applications"][0]["assignment_confirmation"]["revision"]

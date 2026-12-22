@@ -19,12 +19,21 @@ function sample(array $rows, int $deferred=0): array {
 }
 if (in_array('--from-gpm', $argv, true)) {
     $snapshot = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR);
-    $plan = Plan::make($snapshot, 'SYNTHETIC/CREW', '1', true, ['303'], ['101','303'], 2);
+    // In-memory TS fixture only: apply the plan to the one original order.
+    // These are not the native Laravel model or production database tables.
+    $orders = ['SYNTHETIC/CREW'=>['workers'=>['303'], 'manual_rate'=>500],
+               'SYNTHETIC/OTHER'=>['workers'=>['404'], 'manual_rate'=>700]];
+    $original = 'SYNTHETIC/CREW';
+    $unrelatedBefore = $orders['SYNTHETIC/OTHER'];
+    $plan = Plan::make($snapshot, $original, '1', true, $orders[$original]['workers'], ['101','303'], 2);
     expect($plan['add'] === ['101'], 'Approved worker reaches original order, manual worker survives');
     expect(count($plan['status_updates']) === 2, 'Both verification statuses cross the contract');
+    foreach ($plan['add'] as $id) $orders[$original]['workers'][] = $id;
     $receipts = [];
     foreach ($plan['status_updates'] as $entry) $receipts['id:' . $entry['crm_worker_id']][$entry['type']] = $entry['event'];
-    $repeat = Plan::make($snapshot, 'SYNTHETIC/CREW', '1', true, ['303','101'], ['101','303'], 2, $receipts);
+    expect($orders[$original] === ['workers'=>['303','101'], 'manual_rate'=>500], 'Original row changed only by adding one worker');
+    expect($orders['SYNTHETIC/OTHER'] === $unrelatedBefore, 'Other order unchanged');
+    $repeat = Plan::make($snapshot, $original, '1', true, $orders[$original]['workers'], ['101','303'], 2, $receipts);
     expect(!$repeat['add'] && !$repeat['status_updates'], 'Repeat causes no additional write');
     echo "Python-to-PHP contract passed\n";
     exit(0);
