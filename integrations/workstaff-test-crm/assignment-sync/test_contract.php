@@ -73,4 +73,11 @@ blocked(function() use ($row){Plan::make(sample([$row,$row]),'SYNTHETIC/CREW','1
 blocked(function() use ($s){$bad=$s;$bad['rows'][0]['phone']='forbidden';Plan::make($bad,'SYNTHETIC/CREW','1',true,[],['101'],2);});
 blocked(function() use ($s){$bad=$s;$bad['rows'][0]['verifications']['identity']['status']='unexpected';Plan::make($bad,'SYNTHETIC/CREW','1',true,[],['101'],2);});
 blocked(function() use ($s){Plan::make($s,'SYNTHETIC/CREW','1',true,['303','303'],['101'],2);});
-echo "TS approved workers isolated planner: 18 scenarios passed\n";
+$merged = Plan::mergeVerificationEvents(['identity'=>$first,'npd'=>$first]);
+expect($merged === ['identity'=>$first,'npd'=>$first], 'Both linked-worker statuses recorded');
+expect(Plan::mergeVerificationEvents(['identity'=>$latest],$merged) ===
+    ['identity'=>$latest,'npd'=>$first], 'New identity status keeps the existing NPD status');
+expect(Plan::mergeVerificationEvents(['identity'=>$first],['identity'=>$latest,'npd'=>$first]) ===
+    ['identity'=>$latest,'npd'=>$first], 'Stale independent status leaves both receipts intact');
+blocked(function() use ($first){Plan::mergeVerificationEvents(['other'=>$first]);});
+echo "TS approved workers and linked status contract passed\n";

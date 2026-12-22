@@ -76,6 +76,20 @@ final class GpmApprovedWorkersPlan
         return $next[3] > $prev[3];
     }
 
+    public static function mergeVerificationEvents(array $incoming, array $current = []): array
+    {
+        foreach ($incoming as $type => $event) {
+            if (!in_array($type, ['identity', 'npd'], true) || !is_array($event)) {
+                throw new \RuntimeException('Invalid verification type');
+            }
+            if (self::newer($event, $current[$type] ?? null)) {
+                $current[$type] = $event;
+            }
+        }
+        ksort($current);
+        return $current;
+    }
+
     /**
      * $eligibleIds: freshly checked active TS loaders with an unambiguous card.
      * $statusReceipts: per-ID, per-type prior GPM status receipts (not manual CRM statuses).
