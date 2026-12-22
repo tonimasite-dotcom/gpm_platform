@@ -241,7 +241,7 @@ jobs:
           values = {
               'GPM_APP_CREW_ATTENDANCE_ENABLED': os.environ['CREW_ATTENDANCE_MODE'],
               'GPM_REGISTRATION_PREVIEW_CRM_ENABLED': os.environ['PREVIEW_SYNC_MODE'],
-              'GPM_TS_APPROVED_WORKERS_SYNC_ENABLED': os.environ['TS_ASSIGNMENT_SYNC_MODE'],
+              'GPM_TS_APPROVED_WORKERS_SYNC_ENABLED': os.environ.get('TS_ASSIGNMENT_SYNC_MODE', 'keep'),
           }
           lines = path.read_text().splitlines()
           changed = False
