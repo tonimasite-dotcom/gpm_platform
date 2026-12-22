@@ -10,6 +10,12 @@ import yaml
 
 
 class PreviewAvailabilityFlagsTests(unittest.TestCase):
+    def setUp(self):
+        # Deployment runs these tests with its workflow inputs in the environment.
+        fixture_environment = patch.dict(os.environ, clear=True)
+        fixture_environment.start()
+        self.addCleanup(fixture_environment.stop)
+
     def script(self):
         path = Path(__file__).resolve().parents[1]/".github/workflows/deploy-production.yml"
         data = yaml.safe_load(path.read_text())
