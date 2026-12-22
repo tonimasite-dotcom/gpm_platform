@@ -104,7 +104,7 @@ def register(app):
         operation = body.get("operation")
         functions = {"export": confirmation.export, "link": confirmation.link_worker,
                      "roster": confirmation.sync_roster, "review": confirmation.crm_review, "enable": confirmation.crm_enable,
-                     "leader": crew_leader_sync.sync}
+                     "leader": crew_leader_sync.sync, "assignment-plan": confirmation.assignment_plan}
         if operation not in functions:
             from fastapi import HTTPException
             raise HTTPException(422, "Неизвестное действие табеля")
