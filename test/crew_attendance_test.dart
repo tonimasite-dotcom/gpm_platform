@@ -193,7 +193,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('QR для старшего'), findsOneWidget);
       expect(api.calls.single['body'], {
-        'location': {'error': 'denied'},
+        'location': null,
       });
       expect(
         api.calls.any((c) => c['path'].toString().contains('confirm')),
@@ -262,7 +262,7 @@ void main() {
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(api.calls.single['body'], {
-      'location': {'error': 'stale'},
+      'location': null,
     });
     await tester.pumpWidget(const SizedBox.shrink());
   });

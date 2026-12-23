@@ -132,8 +132,15 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
     );
   }
 
+  // The API treats a location object as a coordinate sample. A platform
+  // error has no coordinates and must use the missing-location path.
+  Future<Map<String, dynamic>?> _locationForRequest() async {
+    final reading = await widget.locationProvider();
+    return reading.containsKey('error') ? null : reading;
+  }
+
   Future<void> _start(String action) => _run(() async {
-    final location = await widget.locationProvider();
+    final location = await _locationForRequest();
     await gpmApi.crewAttendanceRequest(
       '$_base/sessions',
       body: {'action': action, 'location': location},
@@ -141,7 +148,7 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
   });
 
   Future<void> _presence() => _run(() async {
-    final location = await widget.locationProvider();
+    final location = await _locationForRequest();
     final challenge = await gpmApi.crewAttendanceRequest(
       '$_base/presence',
       body: {'location': location},
@@ -155,7 +162,7 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
       MaterialPageRoute(builder: (_) => const AttendanceScannerScreen()),
     );
     if (token == null) return;
-    final location = await widget.locationProvider();
+    final location = await _locationForRequest();
     await gpmApi.crewAttendanceRequest(
       '/app-api/me/crew-sessions/$sessionId/scan',
       body: {'token': token, 'location': location},
