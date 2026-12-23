@@ -146,7 +146,7 @@ def request_moderation(order_id, payload):
         return _reply(parent, request_id, False, draft_id)
 
 
-def patch_copy(order_id, patch, *, actor, integration):
+def patch_copy(order_id, patch, *, actor, integration, background_tasks=None):
     service = api()
     if integration or actor is None or actor.get("role") != "logist":
         raise HTTPException(403, "Only the owning logist can review this version")
@@ -177,6 +177,7 @@ def patch_copy(order_id, patch, *, actor, integration):
         if not normalized:
             raise HTTPException(422, "empty moderation patch")
         draft.update({key: value for key, value in normalized.items() if key != "status"})
+        terms_changed = False
         if status == "PROCESSED":
             service.logist_admin.require_action(connection, actor, "can_publish_orders")
             _guard(connection, parent)
@@ -195,7 +196,7 @@ def patch_copy(order_id, patch, *, actor, integration):
                 parent.get("assigned_worker_ids") or []
             ):
                 raise HTTPException(409, "worker count cannot be lower than assigned workers")
-            service.register_worker_terms_edit(connection, parent, content)
+            terms_changed = service.register_worker_terms_edit(connection, parent, content)
             parent.update(content)
             parent.update(publication_review_hold=False)
             parent.pop("pending_moderation_id", None)
@@ -216,7 +217,9 @@ def patch_copy(order_id, patch, *, actor, integration):
             details={"decision": status or "edited", "published_order_id": str(parent["id"])},
         )
         connection.commit()
-        return service.order_for_user(parent if status == "PROCESSED" else draft, actor)
+    if terms_changed:
+        service.enqueue_order_edit(background_tasks, parent)
+    return service.order_for_user(parent if status == "PROCESSED" else draft, actor)
 
 
 def register_routes(app):

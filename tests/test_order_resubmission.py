@@ -7,7 +7,7 @@ from threading import Barrier
 from uuid import uuid4
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from app import app_orders_api as api, crm_logist_ids as ids, order_resubmission as resubmit
 from tests import test_tester_feedback as feedback
 
@@ -77,6 +77,47 @@ class OrderResubmissionTests(unittest.TestCase):
         second, new_draft = self.create(saved)
         self.assertNotEqual(new_draft["id"], draft["id"])
 
+    def test_approval_notifies_once_for_the_committed_parent_and_allows_decline(self):
+        order = self.ready()
+        tasks = BackgroundTasks()
+        _, draft = self.create(order)
+        self.assertIsNone(api.order_changes.notice(api.get_order(order["id"]), self.worker["sub"]))
+        with patch.object(api, "record_audit_event_in_connection", side_effect=RuntimeError("audit")):
+            with self.assertRaises(RuntimeError):
+                api.patch_order_atomically(draft["id"], {"status": "PROCESSED"}, actor=self.logist,
+                                            integration=False, background_tasks=tasks)
+        self.assertFalse(tasks.tasks)
+        self.assertEqual(api.get_order(order["id"])["price_per_hour"], 600)
+        api.patch_order_atomically(draft["id"], {"status": "PROCESSED"}, actor=self.logist,
+                                    integration=False, background_tasks=tasks)
+        saved = api.get_order(order["id"])
+        notice = api.order_for_user(saved, self.worker)["worker_order_change"]
+        self.assertIn({"field": "performer_rate", "before": 600, "after": 750}, notice["changes"])
+        self.assertEqual(len(tasks.tasks), 1)
+        self.assertIs(tasks.tasks[0].func, api.order_push.notify_order_edit)
+        self.assertEqual(tasks.tasks[0].args, (order["id"], notice["revision"]))
+        with self.assertRaises(HTTPException) as caught:
+            api.patch_order_atomically(draft["id"], {"status": "PROCESSED"}, actor=self.logist,
+                                        integration=False, background_tasks=tasks)
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(len(tasks.tasks), 1)
+        api.decide_worker_terms_atomically(order["id"], self.worker, notice["revision"], False)
+        self.assertNotIn(self.worker["sub"], api.get_order(order["id"])["assigned_worker_ids"])
+
+    def test_approval_of_identical_content_keeps_previous_notice_without_a_second_push(self):
+        order = self.ready()
+        _, draft = self.create(order)
+        tasks = BackgroundTasks()
+        api.patch_order_atomically(draft["id"], {"status": "PROCESSED"}, actor=self.logist,
+                                    integration=False, background_tasks=tasks)
+        saved = api.get_order(order["id"])
+        _, identical = self.create(saved)
+        api.patch_order_atomically(identical["id"], {"status": "PROCESSED"}, actor=self.logist,
+                                    integration=False, background_tasks=tasks)
+        self.assertEqual(len(tasks.tasks), 1)
+        self.assertEqual(api.order_changes.revision(api.get_order(order["id"])),
+                         api.order_changes.revision(saved))
+
     def test_company_logist_cannot_edit_order_content_but_crm_can(self):
         order = self.ready()
         self.assertTrue(api.get_account_profile(self.logist)["is_gpm_company_logist"])
@@ -116,8 +157,10 @@ class OrderResubmissionTests(unittest.TestCase):
     def test_rejection_preserves_published_and_cannot_be_bypassed_by_cron(self):
         order = self.ready()
         _, draft = self.create(order)
+        tasks = BackgroundTasks()
         api.patch_order_atomically(draft["id"], {"status":"JUNK"},
-                                  actor=self.logist, integration=False)
+                                  actor=self.logist, integration=False, background_tasks=tasks)
+        self.assertFalse(tasks.tasks)
         saved = api.get_order(order["id"])
         self.assertEqual(saved["status"], "PROCESSED")
         self.assertEqual(saved["price_per_hour"], order["price_per_hour"])
@@ -250,8 +293,12 @@ class OrderResubmissionTests(unittest.TestCase):
             with ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(lambda _:attempt(),range(2)))
             self.assertEqual(sorted(r["already_applied"] for r in results),[False,True])
             draft=api.get_order(results[0]["moderation_copy_id"])
-            api.patch_order_atomically(draft["id"],{"status":"PROCESSED"},actor=staff,integration=False)
+            tasks = BackgroundTasks()
+            api.patch_order_atomically(draft["id"], {"status": "PROCESSED"}, actor=staff, integration=False,
+                                        background_tasks=tasks)
             saved=api.get_order(order["id"])
+            self.assertEqual(len(tasks.tasks), 1)
+            self.assertEqual(tasks.tasks[0].args, (order["id"], api.order_changes.revision(saved)))
             self.assertEqual(saved["price_per_hour"],750)
             self.assertEqual(saved["assigned_worker_ids"],order["assigned_worker_ids"])
             self.assertTrue(resubmit.request_moderation(order["id"],payload)["already_applied"])

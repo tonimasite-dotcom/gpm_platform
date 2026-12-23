@@ -4203,6 +4203,12 @@ def register_worker_terms_edit(connection, order, patch) -> bool:
     return True
 
 
+def enqueue_order_edit(background_tasks: BackgroundTasks | None, order: dict[str, Any]) -> None:
+    """Queue only the committed published revision, never a moderation copy."""
+    if background_tasks is not None:
+        background_tasks.add_task(order_push.notify_order_edit, str(order["id"]), order_changes.revision(order))
+
+
 def patch_order_atomically(
     order_id: str,
     patch: dict[str, Any],
@@ -4227,7 +4233,8 @@ def patch_order_atomically(
             raise HTTPException(403, "Логисты Джи Пи Эм редактируют заявки только в CRM")
     if order_id.startswith("gpm-review-"):
         from app.order_resubmission import patch_copy
-        return patch_copy(order_id, patch, actor=actor, integration=integration)
+        return patch_copy(order_id, patch, actor=actor, integration=integration,
+                          background_tasks=background_tasks)
     with db_connection() as connection:
         if not is_postgres_enabled():
             connection.execute("BEGIN IMMEDIATE")
@@ -4329,7 +4336,7 @@ def patch_order_atomically(
         if cancelled_workers:
             background_tasks.add_task(order_push.notify_order_cancelled, str(order["id"]), cancelled_workers)
         elif terms_changed:
-            background_tasks.add_task(order_push.notify_order_edit, str(order["id"]), order_changes.revision(order))
+            enqueue_order_edit(background_tasks, order)
     return order
 
 
@@ -4390,7 +4397,9 @@ def clean_crm_sync_patch(order, patch):
     return normalized
 
 
-def sync_crm_order_atomically(order_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+def sync_crm_order_atomically(
+    order_id: str, payload: dict[str, Any], *, background_tasks: BackgroundTasks | None = None,
+) -> dict[str, Any]:
     if set(payload) != {"source_instance", "revision", "fields"}:
         raise HTTPException(status_code=422, detail="invalid CRM sync envelope")
     if payload["source_instance"] != CRM_SYNC_INSTANCE:
@@ -4414,6 +4423,7 @@ def sync_crm_order_atomically(order_id: str, payload: dict[str, Any]) -> dict[st
         if not hmac.compare_digest(snapshot["revision"], revision):
             raise HTTPException(status_code=409, detail="CRM sync revision changed; retry")
         normalized = clean_crm_sync_patch(order, patch)
+        terms_changed = register_worker_terms_edit(connection, order, normalized)
         order.update(normalized)
         write_order_in_connection(connection, order)
         record_audit_event_in_connection(
@@ -4424,6 +4434,8 @@ def sync_crm_order_atomically(order_id: str, payload: dict[str, Any]) -> dict[st
         )
         if is_postgres_enabled():
             connection.commit()
+    if terms_changed:
+        enqueue_order_edit(background_tasks, order)
     return crm_sync_snapshot(order)
 
 
@@ -7322,12 +7334,15 @@ async def update_crm_sync_order(
     order_id: str,
     request: Request,
     response: Response,
+    background_tasks: BackgroundTasks,
     x_gpm_app_token: str | None = Header(default=None),
 ) -> dict[str, Any]:
     check_token(x_gpm_app_token)
     response.headers["Cache-Control"] = "no-store"
     payload = await bounded_json_payload(request, max_bytes=16384)
-    return await asyncio.to_thread(sync_crm_order_atomically, order_id, payload)
+    return await asyncio.to_thread(
+        sync_crm_order_atomically, order_id, payload, background_tasks=background_tasks,
+    )
 
 
 @app.patch("/app-api/orders/{order_id:path}")
