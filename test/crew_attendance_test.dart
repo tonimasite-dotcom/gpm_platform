@@ -202,6 +202,71 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('one review line per visible reading and proof', (tester) async {
+    final state = fixture(logist: true, pending: true);
+    final proof = (state['proofs'] as List).single as Map;
+    const reason = 'Координаты за пределами зоны объекта';
+    final evidence = {
+      'reason': reason,
+      'accuracy': 11.095014,
+      'distance_m': 321,
+    };
+    proof['worker_evidence'] = evidence;
+    proof['scanner_evidence'] = {...evidence, 'received_at': 'different'};
+    state['mode'] = 'solo';
+    state['roster'] = [(state['roster'] as List).first];
+    app.gpmApi = CrewFakeApi(state);
+    await tester.pumpWidget(
+      host(const CrewAttendanceGate(orderId: 'test', child: Text('legacy'))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining(reason), findsOneWidget);
+    expect(find.textContaining('321 м от объекта'), findsOneWidget);
+    expect(find.textContaining('11.095014'), findsNothing);
+    expect(find.text('Подтвердить'), findsOneWidget);
+    expect(find.text('Отклонить'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('different worker and leader readings remain distinguishable', (
+    tester,
+  ) async {
+    final state = fixture(logist: true, pending: true);
+    app.gpmApi = CrewFakeApi(state);
+    await tester.pumpWidget(
+      host(const CrewAttendanceGate(orderId: 'test', child: Text('legacy'))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Исполнитель · Геолокация недоступна'), findsOneWidget);
+    expect(find.text('Старший · 20 м от объекта · точность 8 м'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a failed refresh still requests one QR for manual review', (
+    tester,
+  ) async {
+    final api = CrewFakeApi({...fixture(), 'mode': 'solo', 'session': null});
+    app.gpmApi = api;
+    await tester.pumpWidget(
+      host(
+        CrewAttendanceGate(
+          orderId: 'test',
+          locationProvider: () async => {'error': 'stale'},
+          child: const Text('legacy'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final button = find.byKey(const Key('crew_presence'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(api.calls.single['body'], {
+      'location': {'error': 'stale'},
+    });
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'manual approval requires an explicit reason and carries no editable time',
     (tester) async {
