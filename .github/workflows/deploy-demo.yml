@@ -4,13 +4,16 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    paths:
+      - .github/workflows/deploy-demo.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -49,7 +52,19 @@ jobs:
         run: flutter test --no-pub
 
       - name: Build web
-        run: flutter build web --release --base-href /
+        run: flutter build web --release --base-href /gpm_platform/
+
+      - name: Prepare and check the Pages bundle
+        run: |
+          set -euo pipefail
+          # Only the public demo mode may be included as a hidden file.
+          rsync -r --include='/assets/.env' --exclude='.*' build/web/ build/pages/
+          test "$(find build/pages -name '.*' -print)" = "build/pages/assets/.env"
+          printf 'GPM_APP_MODE=demo\n' | cmp - build/pages/assets/.env
+          grep -Fq '<base href="/gpm_platform/">' build/pages/index.html
+          test -s build/pages/order_push.js
+          test -s build/pages/flutter_bootstrap.js
+          test -s build/pages/main.dart.js
 
       - name: Configure Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
@@ -57,9 +72,11 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: build/web
+          path: build/pages
+          include-hidden-files: true
 
   deploy:
+    if: github.ref == 'refs/heads/main'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
