@@ -191,7 +191,8 @@ final class GpmLinkedWorkerStatusSync
 
     private static function phone(?string $value): ?string
     {
-        return GpmWorkerMatchPolicy::phone($value) ?? GpmWorkerMatchPolicy::phone($value, 'INT');
+        $local = $value !== null && strlen($value) <= 64 ? str_replace('.', '', $value) : null;
+        return GpmWorkerMatchPolicy::phone($local) ?? GpmWorkerMatchPolicy::phone($value, 'INT');
     }
 
     private static function matchingProof(array $entry, string $id, string $phone): bool

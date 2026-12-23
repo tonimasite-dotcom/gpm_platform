@@ -54,6 +54,19 @@ final class GpmTsWorkerTransport
         ] + $binding);
     }
 
+    public function roster(string $number, string $sender, array $rows = []): array
+    {
+        $payload = [
+            'operation' => $rows ? 'confirm' : 'inspect',
+            'source_instance' => GpmAppOrderSync::INSTANCE,
+            'sender_crm_id' => $sender,
+        ];
+        if ($rows) {
+            $payload['rows'] = array_values($rows);
+        }
+        return $this->request('/app-api/integration/ts-assignment-roster/' . rawurlencode($number), $payload);
+    }
+
     public function statuses(string $cursor): array
     {
         return $this->request('/app-api/integration/ts-worker-statuses', [
