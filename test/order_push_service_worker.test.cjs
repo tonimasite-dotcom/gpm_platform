@@ -106,3 +106,16 @@ test("refusal notification opens the owner order, cancellation opens the list", 
   assert.equal(notifications[1].title, "Заявка отменена № 1");
   assert.equal(new URL(opened[1]).search, "");
 });
+
+test("two successive revisions report their notification identity without real delivery", async () => {
+  const {handlers, notifications} = setup();
+  for (const [order_id,revision] of [["QA-1",1],["QA-1",2],["QA-2",1]]) {
+    let pending;
+    handlers.push({data:{json:()=>({kind:"order_change",order_id,revision})},waitUntil(p){pending=p}});
+    await pending;
+  }
+  assert.equal(notifications.length,3);
+  const [a,b,c]=notifications.map(n=>n.options);
+  assert.notEqual(a.tag,c.tag);
+  console.log("QA_REVISION same_tag",a.tag===b.tag,"renotify",b.renotify===true,"calls",notifications.length);
+});

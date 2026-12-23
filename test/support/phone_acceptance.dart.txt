@@ -41,6 +41,19 @@ class LocalRegistration extends GpmApiService {
 final results = <String,String>{};
 final errors = <String>[];
 int pointer = 100;
+String focus='';
+int observation=0;
+Future<void> trace(String detail)async {
+  if(focus.startsWith('2.accept')){
+    final api=app.gpmApi as RatingOrderUiApi;
+    final reviews=(api.order['worker_reviews'] as Map).length;
+    final d=all().where((e)=>e.widget is AlertDialog).length;
+    final markers=matches('Принять выполненную работу');
+    final button=markers.isEmpty ? null : markers.first.findAncestorWidgetOfExactType<FilledButton>();
+    final state=button==null?'absent':button.onPressed==null?'disabled':'enabled';
+    await report('trace.'+(observation++).toString(),focus+' '+detail+' count='+reviews.toString()+' dialogs='+d.toString()+' '+state+' status='+api.order['status']);
+  }
+}
 Future<void> settle([int ms=420]) async {
   await Future.delayed(Duration(milliseconds:ms));
   await WidgetsBinding.instance.endOfFrame;
@@ -72,6 +85,7 @@ Future<void> tapElement(Element e) async {
   await settle(130);
   final box=e.findRenderObject()! as RenderBox;
   final point=box.localToGlobal(box.size.center(Offset.zero));
+  if(focus.startsWith('2.accept')) await trace('tap '+point.dx.round().toString()+','+point.dy.round().toString());
   final id = pointer++;
   GestureBinding.instance.handlePointerEvent(PointerDownEvent(pointer:id,position:point));
   await Future<void>.delayed(const Duration(milliseconds:45));
@@ -80,7 +94,9 @@ Future<void> tapElement(Element e) async {
 }
 Future<void> tap(String label) async {
   await requireText(label);
+  if(focus.startsWith('2.accept')) await settle(640);
   await tapElement(matches(label).last);
+  await trace(label);
 }
 Future<void> showScreen(Widget home) async {
   runApp(MaterialApp(key:UniqueKey(),theme:buildGpmTheme(),home:home));
@@ -93,6 +109,7 @@ Future<void> report(String name,String value) async {
 }
 Future<void> scenario(String name,Future<void> Function() task) async {
   errors.clear();
+  focus=name;
   String outcome='PASS';
   try {
     await task();
@@ -100,6 +117,7 @@ Future<void> scenario(String name,Future<void> Function() task) async {
   } catch(e) {
     outcome=e is StateError?'FAIL '+e.message:'HARNESS '+e.runtimeType.toString();
   }
+  await trace('end');
   runApp(const SizedBox.shrink());
   await settle(100);
   await report(name,outcome);
@@ -181,9 +199,13 @@ void main() async {
     check(api.statusCalls==0&&matches('Принять работу').isEmpty,'early acceptance');
     await tap('Справился хорошо');
     await tap('Сохранить оценку');
+    await settle(1050);
+    check((api.order['worker_reviews'] as Map).isNotEmpty,'review did not reach service');
+    await trace('after review');
     check(api.statusCalls==0&&api.order['status']=='DONE_PENDING','automatic acceptance');
     await tap('Принять выполненную работу');
     await tap('Принять работу');
+    await settle(820);
     check(api.statusCalls==1&&api.order['status']=='CONVERTED','not accepted');
   });
   await scenario('2.accept-client',() async {
@@ -196,8 +218,12 @@ void main() async {
     await tapElement(all().where((e)=>e.widget is DropdownButtonFormField<String>).last);
     await tap('Справился хорошо');
     await tap('Сохранить оценку');
+    await settle(1050);
+    check((api.order['worker_reviews'] as Map).isNotEmpty,'review did not reach service');
+    await trace('after review');
     check(api.statusCalls==0,'auto accepted');
     await tap('Принять выполненную работу');
+    await settle(820);
     check(api.statusCalls==1&&api.order['status']=='CONVERTED','client acceptance');
   });
   await scenario('3.crew',() async {

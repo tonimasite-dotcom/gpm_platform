@@ -316,6 +316,42 @@ class WorkerJourney(unittest.TestCase):
             with self.db() as c:
                 api.write_order_in_connection(c, order)
 
+    def test_qa_future_order_boundary_observation(self):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+        self.register()
+        original=sample_payload
+        def tomorrow(*args, **kwargs):
+            payload=original(*args, **kwargs)
+            payload["order_data"]["completion_date"]["date"]=(datetime.now(timezone.utc)+timedelta(days=1)).isoformat()
+            return payload
+        with patch(__name__+".sample_payload", tomorrow):
+            self.approve()
+        api.decide_worker_assignment_atomically(self.oid, self.worker, self.revision, accepted=True)
+        result=crew_leader_sync.sync(self.oid, {
+            **self.sender, "operation":"leader",
+            "leader":{"crm_worker_id":"101","phone":"89990000001"},
+        })
+        self.assertTrue(result["ready"])
+        self.link()
+        scheduled=api.get_order(self.oid)["scheduled_at"]
+        starts=datetime.fromisoformat(str(scheduled).replace("Z","+00:00"))
+        self.assertGreater((starts-datetime.now(timezone.utc)).total_seconds(),23*3600)
+        try:
+            qr=crew_flow.presence(self.oid,self.worker,self.geo(),"check_in")
+            token=qr["confirmation_url"].rsplit("/",1)[-1]
+            code=api.guest_confirm_attendance(token=token)["completion_code"]
+            api.complete_guest_attendance_by_worker(self.worker,code)
+        except HTTPException as error:
+            print("FUTURE_ORDER blocked",error.status_code,flush=True)
+            return
+        rows=api.list_order_attendance(self.oid,self.worker)["attendance"]
+        value=rows[0].get("check_in_at")
+        early=(starts-api.parse_db_datetime(value)).total_seconds() if value else 0
+        print("FUTURE_ORDER observation","postgres" if self.postgres else "sqlite",
+              "hours_until_start",round(early/3600,1),"time_saved",bool(value),
+              "status",api.get_order(self.oid)["status"],flush=True)
+
     def test_registration_to_rating_and_acceptance(self):
         self.register()
         self.approve()
