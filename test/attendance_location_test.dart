@@ -89,21 +89,23 @@ void main() {
     tester,
   ) async {
     final now = tester.binding.clock.now;
-    final late = Completer<Position>();
+    final delayed = Completer<Position>();
+    late Duration retryBudget;
     var calls = 0;
     final pending = captureAttendanceLocation((limit) async {
       calls++;
       if (calls == 1) {
         return sample(now().subtract(const Duration(minutes: 1)));
       }
-      expect(limit, lessThanOrEqualTo(const Duration(seconds: 11)));
-      return late.future;
+      retryBudget = limit;
+      return delayed.future;
     }, now: now);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 11));
     expect(await pending, {'error': 'unavailable'});
-    late.complete(sample(now()));
+    expect(retryBudget, lessThanOrEqualTo(const Duration(seconds: 11)));
+    delayed.complete(sample(now()));
     await tester.pump();
     expect(calls, 2);
   });
