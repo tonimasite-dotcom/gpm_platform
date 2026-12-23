@@ -14,9 +14,12 @@ import 'logist_admin_screen_test.dart' show AdminTestApi;
 import 'worker_rating_order_ui_test.dart' show RatingOrderUiApi;
 import 'crew_attendance_test.dart' show CrewFakeApi, fixture;
 
+import 'support/load_test_fonts.dart';
+
 void main() {
+  setUpAll(loadMobileTestFonts);
   setUp(()=>dotenv.loadFromString(envString:'GPM_APP_MODE=demo\n'));
-  for(final size in [const Size(320,640),const Size(411,810)]) {
+  for(final size in [const Size(320,640),const Size(360,740),const Size(411,810)]) {
     for(final page in ['logist','client','invite','profile','admin','future-order']) {
       testWidgets('phone $size $page at 120 percent', (tester) async {
         tester.view.physicalSize=size;

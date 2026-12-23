@@ -171,3 +171,34 @@ jobs:
           path: build/web/
           retention-days: 1
           if-no-files-found: error
+
+      - name: Build a separate control with the same bound expressed without a bit shift
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          p=Path('lib/widgets/rating_action_dialog.dart')
+          original=p.read_text()
+          pattern='Random.secure().nextInt(1 << 32)'
+          assert original.count(pattern)==1
+          try:
+              p.write_text(original.replace(pattern,'Random.secure().nextInt(4294967296)'))
+              subprocess.run(['flutter','build','web','--release','--no-web-resources-cdn',
+                              '--pwa-strategy=none','--target','test/support/phone_acceptance.dart',
+                              '--output','build/control'],check=True)
+          finally:
+              p.write_text(original)
+          PY
+          git diff --exit-code -- lib/
+      - name: Retain the disposable control only for QA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: isolated-mobile-control
+          path: build/control/
+          retention-days: 1
+          if-no-files-found: error
+      - name: Compare original and control in a local browser without real notifications
+        run: |
+          python3 -m pip install playwright==1.56.0
+          python3 test/support/phone_browser_compare.py

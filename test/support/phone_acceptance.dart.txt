@@ -22,6 +22,18 @@ import 'package:http/http.dart' as http;
 
 // FIXTURE_CLASSES
 
+class AssignmentButtons extends CrewFakeApi {
+  AssignmentButtons():super({...fixture(),'mode':'solo','session':null});
+  final answers=<bool>[];
+  @override
+  Future<Map<String,dynamic>> decideOrderAssignment({
+    required String orderId,required String revision,required bool accepted,
+  }) async {
+    if (revision!='qa-r1'||orderId!='QA-ASSIGN') throw StateError('wrong version');
+    answers.add(accepted);
+    return {'order':{'id':orderId,'title':'Контроль','status':'IN_PROCESS','is_assigned_to_worker':true}};
+  }
+}
 class LocalRegistration extends GpmApiService {
   int submitted = 0;
   @override
@@ -225,6 +237,31 @@ void main() async {
     await tap('Принять выполненную работу');
     await settle(820);
     check(api.statusCalls==1&&api.order['status']=='CONVERTED','client acceptance');
+  });
+  await scenario('2.confirm',() async {
+    final api=AssignmentButtons();
+    app.gpmApi=api;
+    await showScreen(const WorkerOrderDetailsScreen(order:{
+      'id':'QA-ASSIGN','title':'Контроль','status':'IN_PROCESS','worker_application_status':'APPROVED',
+      'is_assigned_to_worker':true,'worker_assignment_confirmation':{'revision':'qa-r1'},
+    }));
+    check(matches('Показать мой QR').isEmpty,'QR before confirmation');
+    await tap('Не буду');
+    await requireText('Назначение будет снято. Логист увидит ваш отказ.');
+    await tap('Назад');
+    check(api.answers.isEmpty,'cancelled refusal sent');
+    await tap('Буду');
+    await requireText('Показать мой QR');
+    check(api.answers.length==1&&api.answers.first,'wrong reply');
+  });
+  await scenario('4.tomorrow',() async {
+    app.gpmApi=AssignmentButtons();
+    await showScreen(WorkerOrderDetailsScreen(order:{
+      'id':'QA-ASSIGN','title':'Контроль','status':'PROCESSED','worker_application_status':'APPROVED',
+      'is_assigned_to_worker':true,'scheduled_at':DateTime.now().toUtc().add(const Duration(days:1)).toIso8601String(),
+    }));
+    final button=all().where((e)=>e.widget.key==const Key('crew_presence')).firstOrNull?.widget;
+    check(button is! FilledButton||button.onPressed==null,'QR enabled a day early');
   });
   await scenario('3.crew',() async {
     final s=fixture();
