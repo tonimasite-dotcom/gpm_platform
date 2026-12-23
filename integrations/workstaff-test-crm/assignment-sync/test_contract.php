@@ -81,3 +81,23 @@ expect(Plan::mergeVerificationEvents(['identity'=>$first],['identity'=>$latest,'
     ['identity'=>$latest,'npd'=>$first], 'Stale independent status leaves both receipts intact');
 blocked(function() use ($first){Plan::mergeVerificationEvents(['other'=>$first]);});
 echo "TS approved workers and linked status contract passed\n";
+
+require_once __DIR__.'/../app/Services/Order/GpmAppOrderSync.php';
+require_once __DIR__.'/GpmAssignmentRoster.php';
+$envelope=['protocol'=>'gpm-ts-assignment-roster-v1','source_instance'=>Plan::INSTANCE,
+           'order_id'=>'SYNTHETIC/CREW','sender_crm_id'=>'1','deferred_count'=>0];
+$a=['state'=>'approved','revision'=>str_repeat('a',32),'crm_worker_id'=>'','phone_proof'=>str_repeat('1',64)];
+$b=['state'=>'approved','revision'=>str_repeat('b',32),'crm_worker_id'=>'404','phone_proof'=>str_repeat('2',64)];
+$c=['state'=>'declined','revision'=>str_repeat('c',32),'crm_worker_id'=>'101'];
+$parse=static fn(array $rows,array $diff=[])=>\App\Services\Order\GpmAssignmentRoster::validate(
+    $diff + ['rows'=>$rows] + $envelope, 'SYNTHETIC/CREW','1');
+expect(count($parse([$a,$b,$c]))===3, 'Mixed decisions for three workers');
+expect($parse([])===[], 'Empty list cannot remove anybody');
+foreach ([
+    [$a,$a], [$a,$b,['crm_worker_id'=>'404']+$c], [['phone'=>'unexpected']+$a],
+    [['revision'=>'']+$b], [['crm_worker_id'=>'']+$c], [['state'=>'missing']+$c],
+    [['phone_proof'=>$a['phone_proof']]+$b,$a], [null], ['bad'],
+] as $cases) blocked(static fn()=>$parse($cases));
+foreach (['sender_crm_id'=>'3','order_id'=>'OTHER','protocol'=>'v0','source_instance'=>'https://invalid.example',
+          'deferred_count'=>-1] as $field=>$value) blocked(static fn()=>$parse([$b],[$field=>$value]));
+echo "TS assignment roster envelope passed\n";

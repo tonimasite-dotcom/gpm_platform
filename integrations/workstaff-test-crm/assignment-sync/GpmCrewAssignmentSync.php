@@ -26,6 +26,12 @@ class GpmCrewAssignmentSync
         }
 
         $sender = $this->sender($fresh);
+        if (GpmTsWorkerTransport::enabled('GPM_TS_ASSIGNMENT_ROSTER_ENABLED')) {
+            if (!in_array((int) $fresh->status_id, [Order::STATUS_NEW, Order::STATUS_ADVANCE], true)) {
+                return [];
+            }
+            return (new GpmAssignmentRoster())->sync($fresh, $sender);
+        }
         if (GpmAssignmentPilot::selected($fresh)) {
             return (new GpmAssignmentPilot())->sync($fresh, $sender);
         }
