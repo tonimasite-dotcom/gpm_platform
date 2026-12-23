@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from starlette.responses import Response
 
 from app import app_orders_api as api
@@ -54,6 +54,53 @@ class CrmOrderSyncTests(unittest.TestCase):
         self.assertEqual(stored["assigned_worker_ids"], order["assigned_worker_ids"])
         self.assertEqual(stored["status"], "IN_PROCESS")
 
+    def test_sync_requires_current_consent_and_only_notifies_once_per_change(self):
+        order = self.linked_order()
+        worker = self.worker["sub"]
+        tasks = BackgroundTasks()
+        fields = {"price_per_hour": 730, "address": "Москва, Тестовая, 7"}
+        envelope = self.envelope(order, fields)
+        api.sync_crm_order_atomically(order["id"], envelope, background_tasks=tasks)
+        saved = api.get_order(order["id"])
+        notice = api.order_for_user(saved, self.worker)["worker_order_change"]
+        diff = {item["field"]: (item["before"], item["after"]) for item in notice["changes"]}
+        self.assertEqual(diff["performer_rate"], (600, 730))
+        self.assertEqual(diff["address"], (order["address"], fields["address"]))
+        self.assertTrue(api.order_changes.changed_at(saved))
+        self.assertEqual(len(tasks.tasks), 1)
+        self.assertIs(tasks.tasks[0].func, api.order_push.notify_order_edit)
+        self.assertEqual(tasks.tasks[0].args, (order["id"], notice["revision"]))
+        with self.assertRaises(HTTPException) as caught:
+            api.create_attendance_challenge(order["id"], self.worker, public_api_url="https://api.example.test")
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertIn("примите изменения", caught.exception.detail)
+        with self.assertRaises(HTTPException) as stale:
+            api.sync_crm_order_atomically(order["id"], envelope, background_tasks=tasks)
+        self.assertEqual(stale.exception.status_code, 409)
+        api.sync_crm_order_atomically(order["id"], self.envelope(saved, fields), background_tasks=tasks)
+        repeated = api.get_order(order["id"])
+        self.assertEqual(api.order_changes.notice(repeated, worker), notice)
+        self.assertEqual(len(tasks.tasks), 1)
+        api.decide_worker_terms_atomically(order["id"], self.worker, notice["revision"], True)
+        accepted = api.get_order(order["id"])
+        self.assertIsNone(api.order_changes.notice(accepted, worker))
+        self.assertEqual(accepted["assigned_worker_ids"], [worker])
+        api.sync_crm_order_atomically(order["id"], self.envelope(accepted, fields), background_tasks=tasks)
+        self.assertIsNone(api.order_changes.notice(api.get_order(order["id"]), worker))
+        self.assertEqual(len(tasks.tasks), 1)
+
+    def test_unpublished_sync_does_not_request_a_decision(self):
+        order = self.linked_order()
+        order.update(status="NEW", assigned_worker_ids=[], applications=[])
+        api.save_order(order)
+        tasks = BackgroundTasks()
+        api.sync_crm_order_atomically(order["id"], self.envelope(order, {"price_per_hour": 830}),
+                                      background_tasks=tasks)
+        self.assertFalse(tasks.tasks)
+        saved = api.get_order(order["id"])
+        self.assertEqual(saved["price_per_hour"], 830)
+        self.assertIsNone(api.order_changes.changed_at(saved))
+
     def test_stale_revision_does_not_overwrite_new_app_edit(self):
         order = self.linked_order()
         envelope = self.envelope(order, {"price_per_hour": 700})
@@ -66,10 +113,22 @@ class CrmOrderSyncTests(unittest.TestCase):
     def test_attendance_changes_do_not_invalidate_content_revision(self):
         order = self.linked_order()
         envelope = self.envelope(order, {"min_time": 5})
+        tasks = BackgroundTasks()
         changed = {**order, "worker_hours": {self.worker["sub"]: 6}}
         api.save_order(changed)
-        api.sync_crm_order_atomically(order["id"], envelope)
-        self.assertEqual(api.get_order(order["id"])["worker_hours"], changed["worker_hours"])
+        self.assertEqual(api.crm_sync_snapshot(changed)["revision"], envelope["revision"])
+        # The revision is current, but the start of work now protects the agreed terms.
+        with self.assertRaises(HTTPException) as caught:
+            api.sync_crm_order_atomically(order["id"], envelope, background_tasks=tasks)
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(api.get_order(order["id"])["min_time"], order["min_time"])
+        # Unrelated billing fields can still be reconciled with the original revision.
+        envelope["fields"] = {"legal_price": 1234}
+        api.sync_crm_order_atomically(order["id"], envelope, background_tasks=tasks)
+        stored = api.get_order(order["id"])
+        self.assertEqual(stored["worker_hours"], changed["worker_hours"])
+        self.assertEqual(stored["legal_price"], 1234)
+        self.assertFalse(tasks.tasks)
 
     def test_closed_order_cannot_be_changed_even_with_current_revision(self):
         order = self.linked_order()
@@ -97,9 +156,13 @@ class CrmOrderSyncTests(unittest.TestCase):
         for value in (float("nan"), float("inf"), 91, None):
             with self.subTest(value=value), self.assertRaises(HTTPException):
                 api.sync_crm_order_atomically(order["id"], self.envelope(order, {"address_lat": value}))
+        tasks = BackgroundTasks()
         with patch.object(api, "record_audit_event_in_connection", side_effect=RuntimeError("Synthetic audit failure")):
             with self.assertRaises(RuntimeError):
-                api.sync_crm_order_atomically(order["id"], self.envelope(order, {"price_per_hour": 900}))
+                api.sync_crm_order_atomically(order["id"], self.envelope(order, {"price_per_hour": 900}),
+                                              background_tasks=tasks)
+        self.assertFalse(tasks.tasks)
+        self.assertIsNone(api.order_changes.notice(api.get_order(order["id"]), self.worker["sub"]))
         self.assertEqual(api.get_order(order["id"])["price_per_hour"], 600)
 
     def test_simultaneous_sync_accepts_only_one_writer(self):
@@ -221,10 +284,17 @@ class CrmOrderSyncTests(unittest.TestCase):
             status, snapshot = asyncio.run(request("GET"))
             self.assertEqual(status, 200)
             self.assertEqual(snapshot["order_id"], "033/25")
-            status, updated = asyncio.run(request("PATCH", {
-                "source_instance": api.CRM_SYNC_INSTANCE, "revision": snapshot["revision"],
-                "fields": {"price_per_hour": 735},
-            }))
+            def committed(order_id, revision):
+                saved = api.get_order(order_id)
+                self.assertEqual(saved["price_per_hour"], 735)
+                self.assertEqual(api.order_changes.notice(saved, self.worker["sub"])["revision"], revision)
+
+            with patch.object(api.order_push, "notify_order_edit", side_effect=committed) as notify:
+                status, updated = asyncio.run(request("PATCH", {
+                    "source_instance": api.CRM_SYNC_INSTANCE, "revision": snapshot["revision"],
+                    "fields": {"price_per_hour": 735},
+                }))
+                notify.assert_called_once_with(order["id"], api.order_changes.revision(api.get_order(order["id"])))
             self.assertEqual(status, 200)
             self.assertEqual(updated["fields"]["price_per_hour"], 735)
             status, _ = asyncio.run(request("GET", token="wrong"))
