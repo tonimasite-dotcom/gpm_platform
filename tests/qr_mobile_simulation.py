@@ -149,10 +149,13 @@ def two_phones(case, origin, worker, guest):
         guest.goto(origin+"/?role=logist&order="+name)
         panel(guest, "p.waiting")
         field = "outside" if name=="far" else "unavailable"
-        panel(guest, "p."+field+" === 1")
+        panel(guest, "p."+field+" === 1" if name=="far" else "p.unavailable + p.missingPoint === 1")
         current = flow.state(name,case.logist)
         proof = current["proofs"][0]
         assert proof["worker_evidence"] == proof["scanner_evidence"]
+        print("Review classification",name,proof["worker_evidence"]["reason"],flush=True)
+        if name == "missing":
+            assert proof["worker_evidence"]["reason"] == "Геолокация недоступна", "Missing position mistaken for missing target"
         confirmation.review(proof["evidence_id"],case.logist,"reject","Synthetic review")
         with case.db() as db:
             assert not api._read_attendance_in_connection(db,name,"member")
@@ -164,9 +167,9 @@ def run():
         wk = pw.webkit.launch(headless=True)
         cr = pw.chromium.launch(headless=True)
         iphone = wk.new_context(viewport={"width":390,"height":844},is_mobile=True,
-                                has_touch=True,device_scale_factor=2,permissions=["geolocation"])
+                                has_touch=True,locale='ru-RU',timezone_id='Europe/Moscow',device_scale_factor=2,permissions=["geolocation"])
         android = cr.new_context(viewport={"width":393,"height":852},is_mobile=True,
-                                 has_touch=True,device_scale_factor=2)
+                                 has_touch=True,locale='ru-RU',timezone_id='Europe/Moscow',device_scale_factor=2)
         case = CrewAttendanceTests()
         case.setUp()
         with socket.socket() as sock:
@@ -187,6 +190,7 @@ def run():
                 guest=android.new_page()
                 for page in [worker,guest]:
                     page.on("pageerror", lambda error: print("Browser error", str(error).splitlines()[0][:130],flush=True))
+                    print('Mobile language',page.evaluate('navigator.language'),flush=True)
                 two_phones(case,origin,worker,guest)
             finally:
                 wk.close()

@@ -110,6 +110,7 @@ void main() {
       'hint': text.any((t) => t.contains('Устаревший замер')),
       'waiting': text.any((t) => t.contains('На проверке у логиста')),
       'outside': text.where((t) => t.contains(outside)).length,
+      'missingPoint': text.where((t) => t.contains('Не задана точная точка объекта')).length,
       'unavailable': text.where((t) => t.contains('Геолокация недоступна')).length,
       'checkedIn': text.any((t) => t.startsWith('Приход: ') && !t.startsWith('Приход: —')),
       'checkedOut': text.any((t) => t.contains(' · Уход: ') && !t.endsWith('Уход: —')),
