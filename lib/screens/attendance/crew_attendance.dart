@@ -28,6 +28,28 @@ String crewStatus(dynamic value) => switch (value) {
   _ => 'Ожидает отметки',
 };
 
+String _locationSummary(Object? evidence) {
+  if (evidence is! Map) return '';
+  final reason = evidence['reason']?.toString().trim() ?? '';
+  final distance = evidence['distance_m'];
+  final accuracy = evidence['accuracy'];
+  return [
+    if (reason.isNotEmpty) reason,
+    if (distance is num && distance.isFinite)
+      '${distance.round()} м от объекта',
+    if (accuracy is num && accuracy.isFinite)
+      'точность ${accuracy.ceil()} м',
+  ].join(' · ');
+}
+
+List<String> _reviewLocations(Map proof) {
+  final worker = _locationSummary(proof['worker_evidence']);
+  final scanner = _locationSummary(proof['scanner_evidence']);
+  if (worker.isEmpty) return [if (scanner.isNotEmpty) scanner];
+  if (scanner.isEmpty || scanner == worker) return [worker];
+  return ['Исполнитель · $worker', 'Старший · $scanner'];
+}
+
 class CrewAttendanceGate extends StatefulWidget {
   final String orderId;
   final Widget child;
@@ -340,14 +362,7 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
                       if (proof['review_reason'] != null)
                         Text('Решение: ${proof['review_reason']}'),
                       if (isLogist && proof['status'] == 'pending_review') ...[
-                        for (final evidence in [
-                          proof['worker_evidence'],
-                          proof['scanner_evidence'],
-                        ])
-                          if (evidence is Map)
-                            Text(
-                              '${evidence['reason'] ?? ''}${evidence['distance_m'] != null ? ' · ${evidence['distance_m']} м от объекта' : ''}${evidence['accuracy'] != null ? ' · точность ${evidence['accuracy']} м' : ''}',
-                            ),
+                        for (final line in _reviewLocations(proof)) Text(line),
                         GpmActionButtons(
                           children: [
                             _button(
@@ -431,7 +446,7 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
               if (!isLogist) ...[
                 const SizedBox(height: 12),
                 const Text(
-                  'Геолокация запрашивается только при отметке. Если ее нельзя проверить, отметку проверит логист.',
+                  'Геопозиция нужна только при отметке. Устаревший замер повторим автоматически. Если проверка не пройдет, отметку увидит логист.',
                   style: TextStyle(color: GpmColors.muted, fontSize: 12),
                 ),
                 const SizedBox(height: 10),
