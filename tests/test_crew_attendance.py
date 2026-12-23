@@ -351,8 +351,11 @@ class CrewAttendanceTests(unittest.TestCase):
     def test_qa_three_people_one_review_does_not_change_others(self):
         refs = self.qa_three("check_in",no_fix="late")
         before = self.qa_times()
-        self.assertEqual(set(before),{"leader","member"})
+        self.assertEqual(set(before),{"leader","member","late"})
+        self.assertEqual(before["late"],(None,None))
+        self.assertTrue(all(before[w][0] and before[w][1] is None for w in ["leader","member"]))
         with self.db() as c:
+            self.assertIsNone(api._read_attendance_in_connection(c,self.order["id"],"late"))
             status=s.one(c,f"SELECT status FROM {s.MEMBERS} WHERE evidence_id=?",(refs["late"],))["status"]
             self.assertEqual(status,"pending_review")
         self.error(403,confirmation.review,refs["late"],{"sub":"stranger","role":"logist"},"approve","QA check")

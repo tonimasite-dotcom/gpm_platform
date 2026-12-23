@@ -139,3 +139,35 @@ jobs:
           python -m playwright install --with-deps webkit chromium
       - name: Simulate the worker and the verifier on loopback with synthetic data
         run: PYTHONPATH=. python -B tests/qr_mobile_simulation.py
+
+  phone-emulator-bundle:
+    if: github.ref == 'refs/heads/codex/qa-five-blocks-20261223' && github.event_name == 'push'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout synthetic tests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+      - name: Build loopback-only Android browser scenarios
+        run: |
+          echo 'GPM_APP_MODE=demo' > .env
+          flutter pub get
+          python3 test/support/assemble_phone_probe.py
+          flutter build web --release --no-web-resources-cdn --pwa-strategy=none --target test/support/phone_acceptance.dart
+          test -s build/web/main.dart.js
+      - name: Retain the synthetic screen probe for one day
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: isolated-mobile-screens
+          path: build/web/
+          retention-days: 1
+          if-no-files-found: error

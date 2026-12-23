@@ -1,0 +1,283 @@
+// Test-only entry. The build reuses service doubles from the widget tests.
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:gpm_platform/main.dart' as app;
+import 'package:gpm_platform/screens/auth/login_screen.dart';
+import 'package:gpm_platform/screens/logist/logist_profile_screen.dart';
+import 'package:gpm_platform/screens/logist/logist_orders_screen.dart';
+import 'package:gpm_platform/screens/client/client_orders_screen.dart';
+import 'package:gpm_platform/screens/worker/worker_profile_screen.dart';
+import 'package:gpm_platform/screens/worker/worker_orders_screen.dart';
+import 'package:gpm_platform/screens/chats/chat_conversation_screen.dart';
+import 'package:gpm_platform/models/chat_models.dart';
+import 'package:gpm_platform/screens/attendance/crew_attendance.dart';
+import 'package:gpm_platform/services/gpm_api_service.dart';
+import 'package:gpm_platform/services/chat_service.dart';
+import 'package:gpm_platform/theme/gpm_theme.dart';
+import 'package:gpm_platform/widgets/worker_rating.dart';
+import 'package:http/http.dart' as http;
+
+// FIXTURE_CLASSES
+
+class LocalRegistration extends GpmApiService {
+  int submitted = 0;
+  @override
+  Future<Map<String,dynamic>> registerWithInvitation({
+    required String invitation,required String password,
+    required String passwordConfirmation,required String role,bool? nationality,
+  }) async {
+    submitted++;
+    if (nationality != true || role != 'worker' || invitation != 'demo-invitation-2026-001' ||
+        password.isEmpty || password != passwordConfirmation) {
+      return {'success':false};
+    }
+    return {'success':true,'username':'qa-invited'};
+  }
+}
+
+final results = <String,String>{};
+final errors = <String>[];
+int pointer = 100;
+Future<void> settle([int ms=420]) async {
+  await Future.delayed(Duration(milliseconds:ms));
+  await WidgetsBinding.instance.endOfFrame;
+}
+List<Element> all() {
+  final tree = <Element>[];
+  void visit(Element e) {
+    if (e.widget is Offstage && (e.widget as Offstage).offstage) return;
+    tree.add(e);
+    e.visitChildElements(visit);
+  }
+  visit(WidgetsBinding.instance.rootElement!);
+  return tree;
+}
+String title(Widget w) => w is Text ? w.data ?? w.textSpan?.toPlainText() ?? '' : '';
+List<Element> matches(String label)=>all().where((e)=>title(e.widget)==label).toList();
+void check(bool ok, String id) {
+  if(!ok) throw StateError(id);
+}
+Future<void> requireText(String label, {bool part=false}) async {
+  for(int n=0;n<16;n++){
+    if(all().any((e)=>part?title(e.widget).contains(label):title(e.widget)==label)) return;
+    await settle(100);
+  }
+  throw StateError('missing $label');
+}
+Future<void> tapElement(Element e) async {
+  await Scrollable.ensureVisible(e,alignment:0.48);
+  await settle(130);
+  final box=e.findRenderObject()! as RenderBox;
+  final point=box.localToGlobal(box.size.center(Offset.zero));
+  final id = pointer++;
+  GestureBinding.instance.handlePointerEvent(PointerDownEvent(pointer:id,position:point));
+  await Future<void>.delayed(const Duration(milliseconds:45));
+  GestureBinding.instance.handlePointerEvent(PointerUpEvent(pointer:id,position:point));
+  await settle();
+}
+Future<void> tap(String label) async {
+  await requireText(label);
+  await tapElement(matches(label).last);
+}
+Future<void> showScreen(Widget home) async {
+  runApp(MaterialApp(key:UniqueKey(),theme:buildGpmTheme(),home:home));
+  await settle(620);
+}
+Future<void> report(String name,String value) async {
+  results[name]=value;
+  await http.post(Uri.base.resolve('/qa-result'),headers:{'Content-Type':'application/json'},
+    body:jsonEncode({'case':name,'result':value}));
+}
+Future<void> scenario(String name,Future<void> Function() task) async {
+  errors.clear();
+  String outcome='PASS';
+  try {
+    await task();
+    if(errors.isNotEmpty)outcome='UI '+errors.first;
+  } catch(e) {
+    outcome=e is StateError?'FAIL '+e.message:'HARNESS '+e.runtimeType.toString();
+  }
+  runApp(const SizedBox.shrink());
+  await settle(100);
+  await report(name,outcome);
+}
+void main() async {
+  if(Uri.base.host!='127.0.0.1') throw StateError('Only loopback');
+  WidgetsFlutterBinding.ensureInitialized();
+  dotenv.loadFromString(envString:'GPM_APP_MODE=demo\n');
+  FlutterError.onError=(d){errors.add(d.exception.runtimeType.toString());};
+  final size=WidgetsBinding.instance.platformDispatcher.views.first;
+  final logical=size.physicalSize/size.devicePixelRatio;
+  await report('screen','size '+logical.width.round().toString()+'x'+logical.height.round().toString());
+  await scenario('1.ordinary-profile',() async {
+    final api=AdminTestApi(admin:false);
+    app.gpmApi=api;
+    await showScreen(const Scaffold(body:LogistProfileScreen()));
+    await requireText('Сохранить профиль');
+    check(matches('Управление логистами').isEmpty,'admin controls visible');
+    await tap('Сохранить профиль');
+    check(api.ownPatch!=null&&!api.ownPatch!.containsKey('max_orders'),'field leak');
+  });
+  await scenario('1.admin-limit',() async {
+    final api=AdminTestApi(admin:true);
+    app.gpmApi=api;
+    await showScreen(const Scaffold(body:LogistProfileScreen()));
+    await tap('Управление логистами');
+    await requireText('Лимит активных заявок: Без ограничений');
+    await tap('Настроить');
+    TextEditingController input()=>all().map((e)=>e.widget).whereType<TextFormField>().last.controller!;
+    input().text='0';
+    await settle(100);
+    await tap('Сохранить');
+    await requireText('Укажите положительный лимит');
+    check(api.updatedCrmId==null,'zero saved');
+    input().text='2';
+    await tap('Сохранить');
+    check(api.updatedCrmId==3&&api.updatedPolicy?['max_orders']==2,'limit not saved');
+    await requireText('Лимит активных заявок: 2');
+    await tap('Настроить');
+    input().clear();
+    await tap('Сохранить');
+    check(api.updatedPolicy?['max_orders']==null,'limit not cleared');
+  });
+  for(final company in [true,false]){
+    await scenario(company?'1.company':'1.external',() async {
+      final api=RatingOrderUiApi()..companyLogist=company;
+      api.order['status']='NEW';
+      app.gpmApi=api;
+      await showScreen(const Scaffold(body:LogistOrdersScreen()));
+      await requireText('Опубликовать');
+      check(matches('Создать').isNotEmpty==!company,'create permission');
+      check(matches('Редактировать').isNotEmpty==!company,'edit permission');
+    });
+  }
+  await scenario('2.invite',() async {
+    final api=LocalRegistration();
+    app.gpmApi=api;
+    await showScreen(GpmLoginScreen(onSignedIn:(){}));
+    await tap('Исполнитель');
+    await tap('Регистрация');
+    await tap('Создать аккаунт');
+    await requireText('Укажите гражданство');
+    check(api.submitted==0,'empty form submitted');
+    final fields=all().map((e)=>e.widget).whereType<TextFormField>().toList();
+    check(fields.length==3,'registration field count');
+    fields[0].controller!.text='demo-invitation-2026-001';
+    fields[1].controller!.text=fields[2].controller!.text='synthetic-form-value';
+    await tap('Да');
+    await tap('Создать аккаунт');
+    await requireText('Аккаунт qa-invited создан',part:true);
+    check(api.submitted==1,'wrong registration count');
+  });
+  await scenario('2.accept-logist',() async {
+    final api=RatingOrderUiApi();
+    app.gpmApi=api;
+    await showScreen(LogistOrderDetailsScreen(order:api.order,onUpdate:(){}));
+    await requireText('Принять выполненную работу');
+    await tap('Принять выполненную работу');
+    check(api.statusCalls==0&&matches('Принять работу').isEmpty,'early acceptance');
+    await tap('Справился хорошо');
+    await tap('Сохранить оценку');
+    check(api.statusCalls==0&&api.order['status']=='DONE_PENDING','automatic acceptance');
+    await tap('Принять выполненную работу');
+    await tap('Принять работу');
+    check(api.statusCalls==1&&api.order['status']=='CONVERTED','not accepted');
+  });
+  await scenario('2.accept-client',() async {
+    final api=RatingOrderUiApi();
+    api.order['created_by_role']='client';
+    api.order['can_rate_workers']=true;
+    app.gpmApi=api;
+    await showScreen(const ClientOrderDetailsScreen(orderId:'job-1'));
+    await tap('Оценить');
+    await tapElement(all().where((e)=>e.widget is DropdownButtonFormField<String>).last);
+    await tap('Справился хорошо');
+    await tap('Сохранить оценку');
+    check(api.statusCalls==0,'auto accepted');
+    await tap('Принять выполненную работу');
+    check(api.statusCalls==1&&api.order['status']=='CONVERTED','client acceptance');
+  });
+  await scenario('3.crew',() async {
+    final s=fixture();
+    (s['roster'] as List).add({'worker_account_id':'third','worker_name':'Третий участник','is_leader':false});
+    (s['session']['members'] as List).add({'worker_name':'Третий участник','geo_status':'valid','collected_at':'2026-11-23T08:03:00Z'});
+    app.gpmApi=CrewFakeApi(s);
+    await showScreen(Scaffold(body:SingleChildScrollView(child:CrewAttendanceGate(orderId:'test',child:const Text('Legacy')))));
+    await requireText('Вы — старший бригады');
+    for(final n in ['Тестовый старший','Тестовый исполнитель','Третий участник']) {
+      await requireText(n);
+    }
+  });
+  await scenario('3.chat-roster',() async {
+    final api=FakeApi();
+    final chat=FakeChatService(api);
+    app.gpmApi=api;
+    app.chatService=chat;
+    chat.participants=const [
+      ChatParticipant(name:'Логист смены',role:ChatRole.logist),
+      ChatParticipant(name:'Старший смены',role:ChatRole.worker,isLeader:true),
+      ChatParticipant(name:'Второй рабочий',role:ChatRole.worker),
+      ChatParticipant(name:'Третий рабочий',role:ChatRole.worker),
+    ];
+    await showScreen(const ChatConversationScreen(threadId:'chat-001/26-workerLogist',role:ChatRole.worker));
+    if(matches('Старший смены').isEmpty)await tap('Участники');
+    for(final p in chat.participants) {await requireText(p.name);}
+    check(matches('Старший бригады').length==1,'leader count');
+    chat.participants=chat.participants.take(3).toList();
+    await settle(3400);
+    check(matches('Третий рабочий').isEmpty&&matches('Второй рабочий').isNotEmpty,'roster after removal');
+  });
+  await scenario('4.no-fix',() async {
+    final api=CrewFakeApi({...fixture(),'mode':'solo','session':null});
+    app.gpmApi=api;
+    await showScreen(Scaffold(body:SingleChildScrollView(child:CrewAttendanceGate(orderId:'test',
+      locationProvider:()async=>{'error':'stale'},child:const Text('legacy')))));
+    await tap('Показать мой QR');
+    check(api.calls.length==1,'QR request count');
+    final body=api.calls.single['body'] as Map;
+    check(body.containsKey('location')&&body['location']==null,'old position sent');
+  });
+  await scenario('4.review-dedup',() async {
+    final state=fixture(logist:true,pending:true);
+    final proof=(state['proofs'] as List).single as Map;
+    const r='Координаты за пределами зоны объекта';
+    const data={'reason':r,'accuracy':11.095014,'distance_m':321};
+    proof['worker_evidence']=data;
+    proof['scanner_evidence']={...data,'received_at':'different'};
+    state['mode']='solo';
+    state['roster']=[(state['roster'] as List).first];
+    app.gpmApi=CrewFakeApi(state);
+    await showScreen(const Scaffold(body:SingleChildScrollView(child:CrewAttendanceGate(orderId:'test',child:Text('legacy')))));
+    await requireText(r,part:true);
+    check(all().where((e)=>title(e.widget).contains(r)).length==1,'repeated reason');
+    await tap('Подтвердить');
+    await requireText('Сохранить решение');
+  });
+  await scenario('5.push-target',() async {
+    app.gpmApi=_OrderPushApi();
+    await showScreen(const Scaffold(body:WorkerOrdersScreen(initialOrderChangeId:'PUSH/108')));
+    for(final label in ['Заявка № PUSH/108','Было: Разгрузка','Стало: Подъем коробок','Принять','Отклонить']) {
+      await requireText(label);
+    }
+    check(matches('Заявка № OTHER/108').isEmpty,'wrong notification target');
+  });
+  await scenario('5.profile-help',() async {
+    app.gpmApi=GpmApiService();
+    await showScreen(const Scaffold(body:WorkerProfileScreen()));
+    await requireText('Кабинет исполнителя');
+    await requireText('Отправить паспорт на проверку');
+    await tap('Проверить документы');
+    await requireText('основного разворота паспорта',part:true);
+    await requireText('самозанятости (НПД)',part:true);
+    await tap('Понятно');
+    await tap('Найти заявку');
+    await requireText('чат заявки',part:true);
+    await tap('Понятно');
+    check(matches('Подрядчик').isEmpty&&matches('Штатный исполнитель').isEmpty,'retired caption');
+  });
+  await report('done',results.values.where((v)=>v=='PASS').length.toString());
+  runApp(const MaterialApp(home:Scaffold(body:Center(child:Text('GPM QA')))));
+}
