@@ -121,6 +121,15 @@ def register(app):
         from app import ts_assignment
         return await asyncio.to_thread(ts_assignment.exchange, order_id, body, x_gpm_app_token)
 
+    @app.post("/app-api/integration/ts-assignment-roster/{order_id:path}")
+    async def ts_roster(order_id: str, request: Request, response: Response,
+                        x_gpm_app_token: str | None = Header(default=None)):
+        s.api().check_token(x_gpm_app_token)
+        response.headers["Cache-Control"] = "no-store"
+        body = await s.api().bounded_json_payload(request, max_bytes=49152)
+        from app import ts_assignment_roster
+        return await asyncio.to_thread(ts_assignment_roster.exchange, order_id, body, x_gpm_app_token)
+
     @app.post("/app-api/integration/ts-worker-statuses")
     async def ts_worker_statuses(request: Request, response: Response,
                                  x_gpm_app_token: str | None = Header(default=None)):

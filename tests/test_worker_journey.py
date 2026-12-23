@@ -15,7 +15,7 @@ from fastapi import HTTPException
 
 from app import crew_storage as storage, ts_assignment
 from app import app_orders_api as api, crew_confirmation, crew_flow, crew_leader_sync
-from app import crm_approved_workers_pilot as feed
+from app import crm_approved_workers_pilot as feed, ts_assignment_roster as roster
 from tests import test_crew_attendance as fixtures
 from tests.test_app_orders_api import sample_payload
 
@@ -27,23 +27,23 @@ class WorkerJourney(unittest.TestCase):
     setUp = fixtures.CrewAttendanceTests.setUp
     tearDown = fixtures.CrewAttendanceTests.tearDown
 
-    def register(self):
+    def register(self, username="journey-worker", phone="+7 (999) 000-00-01"):
         os.environ[feed.LIVE_FLAG] = "true"
         os.environ["GPM_APP_PRIVATE_UPLOAD_DIR"] = self.temp.name + "/uploads"
         with self.db() as conn:
             api.crm_logist_ids.grant(conn, "logist", assigned_by="synthetic")
-        invitation = api.create_account_invitation("journey-worker", "worker", created_by="synthetic")
+        invitation = api.create_account_invitation(username, "worker", created_by="synthetic")
         password = secrets.token_urlsafe(27)
         account = api.redeem_account_invitation(
             invitation["token"], password, expected_role="worker"
         )
-        login = api.check_app_credentials("journey-worker", password)
+        login = api.check_app_credentials(username, password)
         self.worker = api.current_user("Bearer " + login["access_token"])
         self.worker_id = self.worker["sub"]
         self.assertEqual(self.worker_id, account["account_id"])
         self.assertEqual(self.worker["role"], "worker")
         api.update_account_profile(self.worker, {
-            "display_name": "Синтетический Исполнитель", "phone": "+7 (999) 000-00-01",
+            "display_name": "Синтетический Исполнитель", "phone": phone,
             "date_birth": "01.01.1990", "cities": ["Санкт-Петербург"],
             "payout_method": "card", "card_last4": "1234",
         })
@@ -75,12 +75,12 @@ class WorkerJourney(unittest.TestCase):
     def snapshot(self):
         return feed.live_snapshot(self.oid, {**self.sender, "operation": feed.LIVE_OPERATION})
 
-    def approve(self):
+    def approve(self, slots=1):
         self.sender = {"source_instance": api.CRM_SYNC_INSTANCE, "sender_crm_id": "#1"}
         body = sample_payload(source="crm")
         body.update(city="Санкт-Петербург", source_instance=api.CRM_SYNC_INSTANCE,
                     source_system="workstaff", logist_crm_id="#1")
-        body["order_data"]["loaders"]["loader_count"] = 1
+        body["order_data"]["loaders"]["loader_count"] = slots
         body["order_data"]["info"].update(address_lat=59.93, address_lon=30.31)
         order = api.normalize_external_order(body)
         order["logist_account_id"] = api.resolve_company_logist_recipient("#1")["account_id"]
@@ -210,6 +210,111 @@ class WorkerJourney(unittest.TestCase):
         with self.db() as conn:
             self.assertEqual([r["worker_account_id"] for r in storage.query(conn, f"SELECT * FROM {storage.LINKS}")],
                              ["member"])
+
+    def roster(self, rows=None, **changes):
+        request = {**self.sender, "operation": "inspect"}
+        if rows is not None:
+            request.update(operation="confirm", rows=rows)
+        return roster.exchange(self.oid, {**request, **changes}, self.key)
+
+    def roster_claim(self, revision, phone, card):
+        values = ["gpm-ts-assignment-roster-v1", "bind", self.oid, "1", revision, phone, card]
+        signature = hmac.new(self.key.encode(), json.dumps(values, separators=(",", ":")).encode(),
+                             hashlib.sha256).hexdigest()
+        return dict(state="approved", crm_worker_id=card, revision=revision, proof=signature)
+
+    def roster_pair(self):
+        self.key = secrets.token_hex(24)
+        self.register()
+        self.approve(slots=2)
+        first = self.worker
+        a = self.roster_claim(self.revision, "+79990000001", "101")
+        self.register("second-worker", "8 (999) 000-00-02")
+        item = api.apply_to_order_atomically(self.oid, self.worker, api.order_changes.revision(api.get_order(self.oid)))
+        self.assertEqual(len(self.roster()["rows"]), 1)
+        approved = api.decide_order_application_atomically(self.oid, item["id"], "APPROVED", self.logist)
+        b = self.roster_claim(approved["assignment_confirmation"]["revision"], "+79990000002", "404")
+        return first, a, b
+
+    def test_roster_two_approvals_decline_one_and_repeat(self):
+        first, a, b = self.roster_pair()
+        snapshot = self.roster()
+        self.assertEqual(len(snapshot["rows"]), 2)
+        for private in [self.worker_id, first["sub"], "9990000001", "9990000002", "passport", "full_name"]:
+            self.assertNotIn(private, json.dumps(snapshot))
+        self.assertEqual([x["crm_worker_id"] for x in snapshot["rows"]], ["", ""])
+        with self.assertRaises(HTTPException):
+            self.roster([a, dict(b, proof="0"*64)])
+        self.assertEqual(self.snapshot()["deferred_count"], 2)  # partial transaction rolled back
+        result = self.roster([a, b])
+        self.assertEqual(result, self.roster([a, b]))
+        self.assertEqual({x["crm_worker_id"] for x in self.snapshot()["rows"]}, {"101", "404"})
+        api.decide_worker_assignment_atomically(self.oid, first, a["revision"], accepted=False)
+        with self.assertRaises(HTTPException):
+            self.roster([a])
+        refused = dict(state="declined", revision=a["revision"], crm_worker_id="101")
+        self.assertEqual(self.roster([refused])["rows"], [refused])
+        self.assertEqual(self.roster([refused])["rows"], [refused])
+        with self.assertRaises(HTTPException):
+            self.roster([dict(refused, crm_worker_id="404")])
+        self.assertEqual([x["crm_worker_id"] for x in self.snapshot()["rows"]], ["404"])
+        self.assertEqual(self.roster([b])["rows"], [result["rows"][1]])
+        with self.db() as c:
+            self.assertEqual(len(storage.query(c, f"SELECT * FROM {storage.LINKS}")), 2)
+
+    def test_roster_duplicate_or_link_conflict_defers_only_affected_member(self):
+        _, a, b = self.roster_pair()
+        with self.db() as c:
+            storage.query(c, f"INSERT INTO {api.PROFILES_TABLE_NAME} (account_id,data) VALUES (?,?)",
+                          ("late", json.dumps({"phone": "8 (999) 000-00-01"})))
+        self.assertEqual([r["revision"] for r in self.roster()["rows"]], [b["revision"]])
+        self.assertEqual(self.roster()["deferred_count"], 1)
+        with self.assertRaises(HTTPException):
+            self.roster([a])
+        with self.db() as c:
+            storage.query(c, f"DELETE FROM {api.PROFILES_TABLE_NAME} WHERE account_id=?", ("late",))
+            storage.query(c, f"""INSERT INTO {storage.LINKS}
+                (source_instance,crm_worker_id,worker_account_id,linked_by) VALUES (?,?,?,?)""",
+                (api.CRM_SYNC_INSTANCE, "101", "member", "logist"))
+        result = self.roster([a, b])
+        self.assertEqual(result["deferred_count"], 1)
+        self.assertEqual([r["crm_worker_id"] for r in result["rows"]], ["404"])
+        self.assertEqual(self.snapshot()["deferred_count"], 1)
+
+    def test_roster_rejects_wrong_owner_stale_revision_and_unverified_profiles(self):
+        self.key = secrets.token_hex(24)
+        self.register()
+        self.approve()
+        a = self.roster_claim(self.revision, "+79990000001", "101")
+        for kwargs in ({"sender_crm_id": "#8"}, {"source_instance": "https://other.invalid"},
+                       {"rows": [a, a]}, {"rows": [dict(a, revision="a"*32)]},
+                       {"rows": [dict(a, crm_worker_id="102")]}, {"rows": []}):
+            with self.assertRaises(HTTPException):
+                self.roster(**kwargs)
+        with self.db() as c:
+            api._invalidate_identity_verification_in_connection(c, self.worker_id)
+        self.assertEqual(self.roster()["rows"], [])
+        self.assertEqual(self.roster()["deferred_count"], 1)
+        with self.assertRaises(HTTPException):
+            self.roster([a])
+        self.assertEqual(self.snapshot()["rows"], [])
+
+    def test_roster_silence_hold_and_started_work_are_not_refusals(self):
+        self.key = secrets.token_hex(24)
+        self.register()
+        self.approve()
+        a = self.roster_claim(self.revision, "+79990000001", "101")
+        self.roster([a])
+        for updates in ({"assigned_worker_ids": []}, {"publication_review_hold": True},
+                        {"work_started_at": "2026-12-23T12:00:00Z"}):
+            with self.db() as c:
+                order = api.read_order_in_connection(c, self.oid)
+                api.write_order_in_connection(c, {**order, **updates})
+            self.assertEqual(self.roster()["rows"], [])
+            with self.assertRaises(HTTPException):
+                self.roster([a])
+            with self.db() as c:
+                api.write_order_in_connection(c, order)
 
     def test_registration_to_rating_and_acceptance(self):
         self.register()
