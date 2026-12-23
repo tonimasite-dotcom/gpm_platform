@@ -136,6 +136,33 @@ class MessengerTests(unittest.TestCase):
                 operation()
             self.assertEqual(caught.exception.status_code, 404)
 
+
+    def test_qa_chat_three_real_test_accounts_removed_worker_and_privacy(self):
+        users=[self.worker]
+        for i in [1,2]:
+            inv=api.create_account_invitation("synthetic-staff-"+str(i), "worker", created_by="ci")
+            a=api.redeem_account_invitation(inv["token"],"Synthetic password 123!")
+            users.append({"sub":a["account_id"],"role":"worker"})
+        for i,w in enumerate(users):
+            api.update_account_profile(w,{"display_name":f"Участник {i}"})
+        api.update_account_profile(self.logist,{"display_name":"Логист смены"})
+        self.order.update(assigned_worker_ids=[w["sub"] for w in users],workers_count=3,crew_leader_account_id=users[1]["sub"])
+        api.save_order(self.order)
+        for u in [self.logist,*users]:
+            roster=api.get_account_chat_messages(self.thread_id,u)[0]["participants"]
+            self.assertEqual(len(roster),4)
+            self.assertEqual([p["name"] for p in roster if p["is_leader"]],["Участник 1"])
+            self.assertTrue(all(set(p)=={"name","role","is_leader"} for p in roster))
+        self.order["assigned_worker_ids"].remove(users[2]["sub"])
+        api.save_order(self.order)
+        with self.assertRaises(HTTPException):
+            api.get_account_chat_messages(self.thread_id, users[2])
+        with self.assertRaises(HTTPException):
+            self.send(user=users[2])
+        roster=api.get_account_chat_messages(self.thread_id,self.worker)[0]["participants"]
+        self.assertEqual(len(roster),3)
+        self.assertNotIn("Участник 2",[p["name"] for p in roster])
+
     def test_archive_blocks_new_messages_but_allows_acknowledgment_retry(self):
         key = str(uuid4())
         original = self.send(key=key)

@@ -303,6 +303,64 @@ class CrewAttendanceTests(unittest.TestCase):
         self.error(409,flow.enable_order,self.order["id"],self.logist)
 
 
+    def qa_three(self, action, no_fix=None):
+        oid = self.order["id"]
+        crew = ["leader", "member", "late"]
+        if action == "check_in":
+            self.order.update(workers_count=3, assigned_worker_ids=crew)
+            with self.db() as c:
+                api.write_order_in_connection(c, self.order)
+        session = flow.start(oid, self.leader, action, self.geo())
+        sid = session["session_id"]
+        proofs = {}
+        for uid in crew[1:]:
+            who = {"sub":uid, "role":"worker"}
+            view = flow.state(oid, who)
+            self.assertEqual(view["leader_name"], "leader")
+            self.assertEqual([x["worker_account_id"] for x in view["roster"]], [uid])
+            proof = flow.presence(oid, who, None if no_fix == uid else self.geo(), action)
+            proofs[uid] = proof["evidence_id"]
+            qr = proof["confirmation_url"]
+            self.error(403, flow.scan, sid, who, qr, self.geo())
+            flow.scan(sid, self.leader, qr, self.geo())
+            self.error(409, flow.scan, sid, self.leader, qr, self.geo())
+        token = flow.freeze(sid, self.leader, "https://example.test")["confirmation_url"].rsplit("/", 1)[-1]
+        self.assertEqual(len(api.preview_attendance_for_client(self.client, token=token)["participants"]),3)
+        api.confirm_attendance_by_client(self.client, token=token)
+        self.error(409, api.confirm_attendance_by_client, self.client, token=token)
+        return proofs
+
+    def qa_times(self):
+        rows = api.list_order_attendance(self.order["id"],self.client)["attendance"]
+        self.assertEqual(len(rows),len({x["worker_account_id"] for x in rows}))
+        return {x["worker_account_id"]:(x.get("check_in_at"),x.get("check_out_at")) for x in rows}
+
+    def test_qa_three_people_both_marks_replay_and_privacy(self):
+        self.qa_three("check_in")
+        before = self.qa_times()
+        self.assertEqual(set(before),{"leader","member","late"})
+        self.assertTrue(all(start and not end for start,end in before.values()))
+        self.qa_three("check_out")
+        after = self.qa_times()
+        self.assertEqual(set(before),set(after))
+        for uid,(start,end) in after.items():
+            self.assertTrue(end)
+            self.assertEqual(before[uid][0],start)
+            self.assertGreaterEqual(api.parse_db_datetime(end),api.parse_db_datetime(start))
+
+    def test_qa_three_people_one_review_does_not_change_others(self):
+        refs = self.qa_three("check_in",no_fix="late")
+        before = self.qa_times()
+        self.assertEqual(set(before),{"leader","member"})
+        with self.db() as c:
+            status=s.one(c,f"SELECT status FROM {s.MEMBERS} WHERE evidence_id=?",(refs["late"],))["status"]
+            self.assertEqual(status,"pending_review")
+        self.error(403,confirmation.review,refs["late"],{"sub":"stranger","role":"logist"},"approve","QA check")
+        confirmation.review(refs["late"],self.logist,"reject","QA no measurement")
+        self.assertEqual(before,self.qa_times())
+        self.error(409,confirmation.review,refs["late"],self.logist,"approve","QA late retry")
+        self.assertEqual(before,self.qa_times())
+
 @unittest.skipUnless(os.getenv("GPM_TEST_POSTGRES_URL"), "isolated PostgreSQL CI service only")
 class CrewAttendancePostgresTests(CrewAttendanceTests):
     postgres = True
