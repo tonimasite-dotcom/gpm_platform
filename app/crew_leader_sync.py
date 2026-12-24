@@ -50,7 +50,7 @@ def sync(order_id, payload):
         user = confirmation.crm_actor(connection, order, payload)
         if order.get("moderation_parent_id"):
             raise HTTPException(409, "Назначайте старшего опубликованной заявки")
-        if order.get("status") not in {"PROCESSED", "IN_PROCESS"}:
+        if s.api().order_lifecycle.paused(order) or order.get("status") not in {"PROCESSED", "IN_PROCESS"}:
             return {"success": True, "ready": False, "preserved": True}
         # Enrollment never converts an existing legacy shift or invalidates its QR.
         if not s.protected(order):

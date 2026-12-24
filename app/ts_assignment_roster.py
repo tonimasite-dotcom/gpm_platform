@@ -128,7 +128,7 @@ def exchange(order_id, payload, token):
         code = str(sender["crm_logist_id"])
         result = dict(protocol=PROTOCOL, source_instance=api.CRM_SYNC_INSTANCE, order_id=order_id,
                       sender_crm_id=code, rows=[], deferred_count=0)
-        if (order.get("status") not in feed.ACTIVE or order.get("publication_review_hold")
+        if (api.order_lifecycle.paused(order) or order.get("status") not in feed.ACTIVE or order.get("publication_review_hold")
                 or api.attendance_already_started(connection, order)):
             if requests:
                 _changed()

@@ -155,7 +155,7 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
   bool _isAvailableForWorker(Map<String, dynamic> order) {
     final status = order['status'];
     final applicationStatus = order['worker_application_status'];
-    return status == 'PROCESSED' &&
+    return order['cancellation_state'] == null && status == 'PROCESSED' &&
         applicationStatus == null &&
         _matchesNationalityRequirement(order);
   }
@@ -388,7 +388,7 @@ class OrdersList extends StatelessWidget {
                   onChanged();
                 },
               ),
-              if (order['status'] == 'PROCESSED' &&
+              if (order['cancellation_state'] == null && order['status'] == 'PROCESSED' &&
                   order['worker_application_status'] == null &&
                   order['is_assigned_to_worker'] != true)
                 Padding(
@@ -740,8 +740,9 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
     final orderNumber =
         (order['external_order_id'] ?? order['id'])?.toString() ?? '';
     final applicationStatus = order['worker_application_status'];
+    final paused = order['cancellation_state'] != null;
     final canApply =
-        applicationStatus == null && order['status'] == 'PROCESSED';
+        !paused && applicationStatus == null && order['status'] == 'PROCESSED';
     final isAssigned = order['is_assigned_to_worker'] == true;
     final change = order['worker_order_change'];
     final revision = change is Map ? change['revision'] as String? : null;
@@ -824,7 +825,7 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
                       text: _workerStatusText(order),
                       color: _workerStatusColor(order),
                     ),
-                    if (isAssigned && !awaitingReply) ...[
+                    if (isAssigned && !awaitingReply && order['cancellation_state'] != 'pending') ...[
                       const SizedBox(height: 20),
                       WorkerAttendancePanel(
                         orderId: order['id'].toString(),
@@ -849,6 +850,8 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
               ),
             ),
             const SizedBox(height: 12),
+            if (paused)
+              const Text('Отмена заявки на согласовании. Уточните выход у логиста.'),
             if (revision != null)
               GpmActionButtons(
                 children: [
@@ -857,7 +860,7 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
                     child: const Text('Отклонить'),
                   ),
                   FilledButton(
-                    onPressed: isApplying ? null : () => _respondToOrder(revision, true),
+                    onPressed: isApplying || paused ? null : () => _respondToOrder(revision, true),
                     child: const Text('Принять'),
                   ),
                 ],
@@ -872,14 +875,14 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
                     child: const Text('Не буду'),
                   ),
                   FilledButton(
-                    onPressed: isApplying
+                    onPressed: isApplying || paused
                         ? null
                         : () => _respondToOrder(assignmentRevision, true, assignment: true),
                     child: const Text('Буду'),
                   ),
                 ],
               )
-            else
+            else if (!paused)
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(

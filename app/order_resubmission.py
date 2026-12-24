@@ -31,6 +31,7 @@ def _one(connection, sql, params=()):
 
 def _guard(connection, order):
     service = api()
+    service.order_lifecycle.require_active(order)
     if order.get("status") not in {"NEW", "PROCESSED"} or any(
         order.get(field) for field in (
             "worker_hours", "started_at", "work_started_at",
@@ -111,7 +112,7 @@ def request_moderation(order_id, payload):
                     old.update(moderation_state="superseded")
                     service.write_order_in_connection(connection, old)
             draft_id = PREFIX + uuid4().hex
-            draft = copy.deepcopy(parent)
+            draft = copy.deepcopy(service.shared_order(parent))
             for field in service.WORKFLOW_FIELDS:
                 draft.pop(field, None)
             for field in ("pending_moderation_id", "publication_review_hold",
@@ -168,6 +169,7 @@ def patch_copy(order_id, patch, *, actor, integration, background_tasks=None):
         if (draft.get("moderation_state") != "pending"
                 or parent.get("pending_moderation_id") != order_id):
             raise HTTPException(409, "This moderation version is no longer pending")
+        service.order_lifecycle.require_active(parent)
         status = patch.get("status")
         if status is not None and status not in {"PROCESSED", "JUNK"}:
             raise HTTPException(422, "Invalid moderation decision")

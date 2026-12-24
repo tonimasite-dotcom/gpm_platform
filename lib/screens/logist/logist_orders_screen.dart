@@ -505,7 +505,10 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
 
   @override
   Widget build(BuildContext context) {
-    final status = orderStatusText(order['status']);
+    final paused = order['cancellation_state'] != null;
+    final status = paused
+        ? (order['cancellation_state'] == 'review' ? 'Проверка отмены' : 'Ожидает отмены')
+        : orderStatusText(order['status']);
     final color = orderStatusColor(order['status']);
     final pendingCount = order['pending_applications_count'] ?? 0;
     final assignedCount = order['assigned_count'] ?? 0;
@@ -599,7 +602,7 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
               widget.onUpdate();
             },
           ),
-          if (order['status'] == 'NEW')
+          if (!paused && order['status'] == 'NEW')
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: Column(
@@ -999,7 +1002,10 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final status = orderStatusText(order['status']);
+    final paused = order['cancellation_state'] != null;
+    final status = paused
+        ? (order['cancellation_state'] == 'review' ? 'Проверка отмены' : 'Ожидает отмены')
+        : orderStatusText(order['status']);
     final color = orderStatusColor(order['status']);
     final hasPendingRatings = unratedOrderWorkers(order).isNotEmpty;
     final isExternalOrder = gpmApi.isExternalOrder(order);
@@ -1094,7 +1100,13 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
             const SizedBox(height: 8),
             _StatusPill(text: status, color: color),
             const SizedBox(height: 20),
-            if (order['moderation_parent_id'] == null)
+            if (paused)
+              const Text('Подбор приостановлен. Состояние отмены уточните в CRM.'),
+            if (order['crm_issue'] != null)
+              Text(order['crm_issue'] == 'owner_missing'
+                  ? 'Проверьте ответственного логиста в CRM.'
+                  : 'Обмен с CRM прерван. Сверьте данные перед работой.'),
+            if (order['moderation_parent_id'] == null && order['cancellation_state'] != 'pending')
               OrderAttendancePanel(orderId: order['id'].toString()),
             if (order['status'] == 'NEW' && order['has_published_copy'] == true)
               const Text(
@@ -1104,7 +1116,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-            if (const {
+            if (!paused && const {
               'NEW',
               'PROCESSED',
               'IN_PROCESS',
@@ -1140,7 +1152,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
                   ),
                 ),
             ],
-            if (order['status'] == 'PROCESSED' &&
+            if (!paused && order['status'] == 'PROCESSED' &&
                 (order['assigned_worker_ids'] as List?)?.isNotEmpty ==
                     true) ...[
               const SizedBox(height: 16),
@@ -1206,7 +1218,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
                         onProfile: _companyWorkerAccess
                             ? () => _openWorkerProfile(application['worker_id'].toString())
                             : null,
-                        isUpdating: _isUpdating,
+                        isUpdating: _isUpdating || paused,
                         onApprove: () => _approve(application['id'].toString()),
                         onReject: () => _reject(application['id'].toString()),
                       ),
@@ -1309,7 +1321,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
               ),
               const WorkerRatingRules(),
             ],
-            if (order['status'] == 'DONE_PENDING') ...[
+            if (!paused && order['status'] == 'DONE_PENDING') ...[
               const SizedBox(height: 24),
               if (hasPendingRatings) ...[
                 const Text('Поставьте оценки всем исполнителям перед приемкой.'),

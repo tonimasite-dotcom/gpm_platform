@@ -160,6 +160,8 @@ def check_in_window(order):
 def require_attendance_time(order, action, *, event_at=None):
     if action != "check_in":
         return
+    if (order.get("_crm_lifecycle") or {}).get("state") == "pending":
+        raise HTTPException(409, "Заявка ожидает отмены в CRM. Свяжитесь с логистом")
     opens_at = _check_in_opens_at(order)
     if opens_at is None:
         raise HTTPException(409, "Уточните время начала смены у логиста")

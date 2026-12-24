@@ -96,8 +96,8 @@ def events(connection, order, now):
             if not company:
                 yield "owner_missing", manager, owner
             issue = order.get("_sync_incident")
-            if issue:
-                yield "sync_error", manager, issue["event"]
+            if issue and (company or issue["kind"] != "owner_missing"):
+                yield issue["kind"], manager, issue["event"]
             if life.get("state") == "review":
                 yield "cancel_review", manager, life["event"]
             for kind, key in risks(connection, order, now):

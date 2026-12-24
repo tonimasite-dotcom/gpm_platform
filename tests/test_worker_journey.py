@@ -149,6 +149,36 @@ class WorkerJourney(unittest.TestCase):
     def bind(self, **overrides):
         return ts_assignment.exchange(self.oid, {**self.binding, **overrides}, self.key)
 
+    def test_ts_cancellation_blocks_recruitment_and_notifies_only_at_commit(self):
+        self.start_pilot()
+        self.bind()
+        current = api.get_order(self.oid)
+        data = dict(source_instance=api.CRM_SYNC_INSTANCE, sender_crm_id="#1", event="d"*32, clear=True,
+                    action="prepare", version=api.order_lifecycle.snapshot(current)["version"])
+        pending = api.order_lifecycle.receive(self.oid, data)
+        self.assertEqual(pending["state"], "pending")
+        self.assertEqual(self.snapshot()["rows"], [])
+        self.assertFalse(api.worker_can_discover_order(api.get_order(self.oid), api.get_account_profile(self.worker)))
+        with self.assertRaises(HTTPException):
+            api.decide_worker_assignment_atomically(self.oid, self.worker, self.revision, True)
+        with self.assertRaises(HTTPException):
+            api.apply_to_order_atomically(self.oid, self.worker)
+        with self.db() as conn:
+            self.assertEqual(list(api.logist_alerts.events(conn, api.get_order(self.oid), api.utc_now())), [])
+        confirm = {**data, "version": pending["version"], "action": "confirm"}
+        final = api.order_lifecycle.receive(self.oid, confirm)
+        self.assertEqual(final["state"], "cancelled")
+        self.assertEqual(api.order_lifecycle.receive(self.oid, confirm), final)
+        saved = api.get_order(self.oid)
+        self.assertEqual(saved["status"], "JUNK")
+        self.assertEqual(saved["assigned_worker_ids"], [self.worker_id])
+        self.assertNotIn("_crm_lifecycle", api.shared_order(saved))
+        with self.db() as conn:
+            self.assertEqual(list(api.logist_alerts.events(conn, saved, api.utc_now())),
+                             [("order_cancelled", self.worker_id, data["event"])])
+        with self.assertRaises(HTTPException):
+            api.decide_order_application_atomically(self.oid, saved["applications"][0]["id"], "APPROVED", self.logist)
+
     def test_manual_decline_is_scoped_private_and_idempotent(self):
         self.start_pilot()
         for bad in (None, {}, "", "  ", "x" * 501, "\x00"):

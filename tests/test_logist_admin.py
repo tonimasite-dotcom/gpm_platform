@@ -221,6 +221,66 @@ class LogistAdminTests(unittest.TestCase):
                 send.assert_called_once()
                 self.assertEqual(send.call_args.args[2]["account_id"], self.staff["sub"])
 
+    def test_lifecycle_rejects_other_sources_owners_and_obsolete_actions(self):
+        life = api.order_lifecycle
+        order = self.incoming("TS-LIFE")
+        api.persist_published_order(order, actor=None, strict_crm_owner=True)
+        oid = order["id"]
+        snapshot = api.read_crm_sync_snapshot(oid)
+        data = dict(source_instance=api.CRM_SYNC_INSTANCE, action="prepare", event="a"*32,
+                    sender_crm_id=self.staff_id, clear=True, version=snapshot["lifecycle"]["version"])
+        for patch_data in ({"source_instance": "unrelated"}, {"sender_crm_id": self.admin_id},
+                           {"version": "0"*64}, {"clear": "yes"}, {"action": "confirm"}):
+            with self.assertRaises(HTTPException):
+                life.receive(oid, {**data, **patch_data})
+        self.assertEqual(api.read_crm_sync_snapshot(oid), snapshot)
+        first = life.receive(oid, data)
+        self.assertEqual(first["state"], "pending")
+        self.assertEqual(life.receive(oid, data), first)
+        with self.assertRaises(HTTPException):
+            api.patch_order_atomically(oid, {"status": "PROCESSED"}, actor=self.staff, integration=False)
+        with self.assertRaises(HTTPException):
+            api.sync_crm_order_atomically(oid, dict(source_instance=api.CRM_SYNC_INSTANCE,
+                revision=snapshot["revision"], fields={"hours": 8}))
+        resumed = life.receive(oid, dict(source_instance=api.CRM_SYNC_INSTANCE, action="resume",
+            sender_crm_id=self.staff_id, version=first["version"], event=data["event"]))
+        self.assertEqual(resumed["state"], "open")
+        with self.assertRaises(HTTPException):
+            life.receive(oid, data)
+        api.patch_order_atomically(oid, {"status": "PROCESSED"}, actor=self.staff, integration=False)
+
+    def test_review_holds_work_and_missing_finance_clearance(self):
+        for i, patch_data in enumerate(({"worker_hours": {"test": 2}}, {"paid_at": "test"}, {})):
+            order = {**self.incoming("TS-PROTECT-" + str(i)), **patch_data, "status": "IN_PROCESS"}
+            api.save_order(order)
+            oid = order["id"]
+            data = dict(source_instance=api.CRM_SYNC_INSTANCE, action="prepare", sender_crm_id=self.staff_id,
+                        clear=bool(patch_data), version=api.order_lifecycle.snapshot(order)["version"], event="a"*32)
+            reply = api.order_lifecycle.receive(oid, data)
+            self.assertEqual(reply["state"], "review")
+            reply = api.order_lifecycle.receive(oid, {**data, "version": reply["version"],
+                                                     "action": "confirm", "clear": True})
+            self.assertEqual(reply["state"], "review")
+            self.assertEqual(api.get_order(oid)["status"], "IN_PROCESS")
+            with api.db_connection() as connection:
+                events = list(api.logist_alerts.events(connection, api.get_order(oid), api.utc_now()))
+            self.assertEqual(events, [("cancel_review", self.logist["sub"], data["event"])])
+
+    def test_reassignment_revokes_old_access_and_does_not_send_a_second_crm_push(self):
+        order = api.persist_published_order(self.incoming("ROUTE-1"), actor=None, strict_crm_owner=True)
+        new_owner = self.actor("logist", "new-staff")
+        with api.db_connection() as connection:
+            number = ids.grant(connection, new_owner["sub"], assigned_by="test")["crm_logist_id"]
+        change = dict(source_instance=api.CRM_SYNC_INSTANCE, action="owner", event="c"*32,
+                      new_crm_id=number, version=api.order_lifecycle.snapshot(order)["version"])
+        api.order_lifecycle.receive(order["id"], change)
+        updated = api.get_order(order["id"])
+        self.assertFalse(api.logist_owns_order(updated, self.staff, profile=api.get_account_profile(self.staff)))
+        self.assertTrue(api.logist_owns_order(updated, new_owner, profile=api.get_account_profile(new_owner)))
+        with api.db_connection() as connection:
+            events = list(api.logist_alerts.events(connection, updated, api.utc_now()))
+        self.assertEqual(events, [("owner_changed", new_owner["sub"], change["event"])])
+
     def test_company_reviews_publication_but_cannot_cancel_active_ts_order(self):
         order = self.incoming("TS-CANCEL")
         api.persist_published_order(order, actor=None, strict_crm_owner=True)

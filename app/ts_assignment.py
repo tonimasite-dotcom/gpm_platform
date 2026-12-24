@@ -56,7 +56,7 @@ def _inspect(connection, order_id, payload, token, binding):
             raise HTTPException(409, "Назначение или данные исполнителя изменились")
         return dict(base, state="hold")
 
-    if order.get("status") not in feed.ACTIVE or order.get("publication_review_hold"):
+    if s.api().order_lifecycle.paused(order) or order.get("status") not in feed.ACTIVE or order.get("publication_review_hold"):
         return inactive()
     items = [a for a in order.get("applications") or []
              if isinstance(a, dict) and a.get("worker_id") == worker]

@@ -109,7 +109,8 @@ def _snapshot(order_id, payload, *, live):
         # Even an administrator may not act as the sender of someone else's TS order.
         if str(order.get("logist_account_id") or "") != sender["account_id"]:
             raise HTTPException(403, "Заявка закреплена за другим логистом")
-        eligible = order.get("status") in ACTIVE and not order.get("publication_review_hold")
+        eligible = (order.get("status") in ACTIVE and not order.get("publication_review_hold")
+                    and not s.api().order_lifecycle.paused(order))
         document = {
             "protocol": PROTOCOL,
             "source_instance": api.CRM_SYNC_INSTANCE,

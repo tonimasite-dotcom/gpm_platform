@@ -21,7 +21,7 @@ from uuid import UUID, uuid4
 
 import yaml
 
-from app import crm_logist_ids, logist_admin, worker_payouts, worker_ratings, logist_alerts
+from app import crm_logist_ids, logist_admin, worker_payouts, worker_ratings, logist_alerts, order_lifecycle
 from app import assignment_confirmation, crew_storage, crew_flow, crew_confirmation, crew_routes, order_changes, order_push
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -2506,6 +2506,10 @@ def shared_order(order):
 def order_for_user(order: dict[str, Any], user: dict[str, Any], *, staff=False) -> dict[str, Any]:
     role = str(user.get("role") or "")
     visible = shared_order(order)
+    if order_lifecycle.paused(order):
+        visible["cancellation_state"] = order["_crm_lifecycle"]["state"]
+    if role == "logist" and staff and order.get("_sync_incident"):
+        visible["crm_issue"] = order["_sync_incident"]["kind"]
     visible.pop("source_payload", None)
     visible.pop(order_changes.STATE, None)
     visible.pop("terms_changed_at", None)
@@ -3660,7 +3664,7 @@ def worker_matches_nationality_requirement(
 def worker_can_discover_order(
     order: dict[str, Any], profile: dict[str, Any] | None
 ) -> bool:
-    if order.get("moderation_parent_id"):
+    if order.get("moderation_parent_id") or order_lifecycle.paused(order):
         return False
     if str(order.get("status") or "").upper() != "PROCESSED":
         return False
@@ -4188,6 +4192,8 @@ def persist_published_order(
                 "ru" if incoming.get("national") == "yes"
                 else "non_ru" if incoming.get("national") == "no" else "any"
             )
+        if existing:
+            order_lifecycle.require_active(existing)
         order = merge_existing_workflow_state(incoming, existing)
         if existing is None and logist_alerts.is_ts(order):
             logist_alerts.enqueue(order, "crm_order", str(order["id"]))
@@ -4292,6 +4298,7 @@ def patch_order_atomically(
         order = read_order_in_connection(connection, order_id, for_update=True)
         if order is None:
             raise HTTPException(status_code=404, detail="order not found")
+        order_lifecycle.require_active(order)
         normalized_patch = validate_order_patch(
             order,
             patch,
@@ -4414,6 +4421,7 @@ def crm_sync_snapshot(order: dict[str, Any]) -> dict[str, Any]:
     ).encode("utf-8")).hexdigest()
     return {
         "protocol": CRM_SYNC_PROTOCOL,
+        "lifecycle": order_lifecycle.snapshot(order),
         "source_instance": CRM_SYNC_INSTANCE,
         "order_id": str(order["external_order_id"]),
         "status": order.get("status"),
@@ -4477,6 +4485,7 @@ def sync_crm_order_atomically(
         if order is None:
             raise HTTPException(status_code=404, detail="order not found")
         snapshot = crm_sync_snapshot(order)
+        order_lifecycle.require_active(order)
         if snapshot["publication_review_hold"]:
             raise HTTPException(status_code=409, detail="published content is held for manual review")
         if not hmac.compare_digest(snapshot["revision"], revision):
@@ -5580,6 +5589,8 @@ def decide_worker_terms_atomically(order_id, user, revision, accepted, backgroun
         notice = order_changes.notice(order, account_id)
         if notice is None or notice["revision"] != revision:
             raise HTTPException(409, "Заявка обновилась. Проверьте текущие условия")
+        if accepted:
+            order_lifecycle.require_active(order)
         declined_assignment = not accepted and account_id in crew_storage.assigned(order)
         if not accepted:
             withdraw_worker_from_order(connection, order, account_id, reason="order_changes_declined")
@@ -5622,6 +5633,8 @@ def decide_worker_assignment_atomically(order_id, user, revision, accepted, back
             return None
         if not is_assigned or assignment_confirmation.pending(order, account_id) is None:
             raise HTTPException(409, "Назначение уже не ждет ответа")
+        if accepted:
+            order_lifecycle.require_active(order)
         order_changes.require_review(order, account_id)
         if not accepted:
             if _read_attendance_in_connection(connection, str(order["id"]), account_id):
@@ -5668,6 +5681,7 @@ def apply_to_order_atomically(
         order = read_order_in_connection(connection, order_id, for_update=True)
         if order is None:
             raise HTTPException(status_code=404, detail="order not found")
+        order_lifecycle.require_active(order)
         if str(order.get("status") or "") != "PROCESSED":
             raise HTTPException(status_code=409, detail="order is not accepting applications")
         if not worker_can_discover_order(order, profile):
@@ -5734,6 +5748,9 @@ def decide_order_application_atomically(
             )
         if not allowed:
             raise HTTPException(status_code=403, detail="insufficient permissions")
+        order_lifecycle.require_active(order)
+        if order.get("status") in {"JUNK", "CONVERTED", "DONE_PENDING"}:
+            raise HTTPException(409, "Набор завершен")
         applications = [
             dict(item)
             for item in order.get("applications") or []
@@ -7515,6 +7532,7 @@ async def get_company_logist_recipient(
 # Owner-approved crew attendance routes; feature activation is explicit.
 crew_routes.register(app)
 order_push.register(app)
+order_lifecycle.register(app)
 
 
 # Test-only registration exchange with TS; laboratory identities never authenticate.
