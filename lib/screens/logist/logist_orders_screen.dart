@@ -207,7 +207,7 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const WorkerOrderPushButton(assignmentOwner: true),
+        const WorkerOrderPushButton(assignmentOwner: true, logist: true),
         FutureBuilder<bool>(
           future: _createOrderAccess,
           builder: (context, snapshot) {
@@ -721,12 +721,13 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
 
   Future<void> _loadWorkerAccess() async {
     try {
-      final profile = gpmApi.isApiMode ? await gpmApi.getMyProfile() : <String, dynamic>{};
-      final allowed = profile['is_gpm_company_logist'] == true;
+      final allowed = await gpmApi.isCompanyLogist();
+      final admin = allowed && !_crmOrder && !_publication && gpmApi.isApiMode &&
+          (await gpmApi.getMyProfile())['is_gpm_admin'] == true;
       if (mounted) {
         setState(() {
           _companyWorkerAccess = allowed;
-          _admin = allowed && profile['is_gpm_admin'] == true;
+          _admin = admin;
           _canEditOrder = !allowed;
         });
       }

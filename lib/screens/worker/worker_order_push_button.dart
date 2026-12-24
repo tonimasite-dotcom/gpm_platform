@@ -12,10 +12,12 @@ class WorkerOrderPushButton extends StatefulWidget {
     super.key,
     this.verification = false,
     this.assignmentOwner = false,
+    this.logist = false,
   }) : assert(!verification || !assignmentOwner);
 
   final bool verification;
   final bool assignmentOwner;
+  final bool logist;
 
   @override
   State<WorkerOrderPushButton> createState() => _WorkerOrderPushButtonState();
@@ -114,6 +116,8 @@ class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
           label: Text(
             widget.verification
                 ? (_enabled ? 'Выключить уведомления о паспортах' : 'Включить уведомления о паспортах')
+                : widget.logist
+                    ? (_enabled ? 'Выключить уведомления о заявках' : 'Включить уведомления о заявках')
                 : widget.assignmentOwner
                     ? (_enabled ? 'Выключить уведомления об отказах' : 'Включить уведомления об отказах')
                     : (_enabled ? 'Выключить уведомления о заявках' : 'Включить уведомления о заявках'),

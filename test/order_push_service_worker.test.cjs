@@ -106,3 +106,21 @@ test("refusal notification opens the owner order, cancellation opens the list", 
   assert.equal(notifications[1].title, "Заявка отменена № 1");
   assert.equal(new URL(opened[1]).search, "");
 });
+
+test("logist alerts open only the referenced order without exporting private details", async () => {
+  const { handlers, notifications, opened, click } = setup();
+  const id = "Б/234";
+  for (const kind of ["crm_order", "worker_applied", "worker_confirmed", "owner_changed",
+      "owner_missing", "sync_error", "crew_short", "unconfirmed", "checkin_missing", "cancel_review"]) {
+    let pending;
+    handlers.push({
+      data: { json: () => ({kind, order_id: id, order_number: "234", event_id: "c".repeat(64), reason: "PRIVATE"}) },
+      waitUntil(promise) { pending = promise; },
+    });
+    await pending;
+    assert.doesNotMatch(JSON.stringify(notifications.at(-1)), /PRIVATE/);
+    await click(notifications.at(-1).options.data);
+    assert.equal(new URL(opened.at(-1)).searchParams.get("assignment_order"), id);
+  }
+  assert.equal(notifications.length, 10);
+});

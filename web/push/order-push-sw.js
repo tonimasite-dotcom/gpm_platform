@@ -25,6 +25,29 @@ self.addEventListener("push", (event) => {
     ));
     return;
   }
+  const alerts = new Map([
+    ["crm_order", ["Новая заявка из CRM", "Одобрите или отклоните публикацию."]],
+    ["worker_applied", ["Новый отклик", "Откройте заявку и проверьте отклик."]],
+    ["worker_confirmed", ["Исполнитель подтвердил выход", "Посмотрите состав заявки."]],
+    ["owner_changed", ["Вам передали заявку", "Проверьте условия и состав заявки."]],
+    ["owner_missing", ["Нет ответственного логиста", "Проверьте назначение логиста в CRM."]],
+    ["sync_error", ["Ошибка обмена с CRM", "Проверьте синхронизацию заявки."]],
+    ["cancel_review", ["Отмена требует согласования", "Проверьте состояние смены перед отменой."]],
+    ["crew_short", ["Состав не укомплектован", "До начала не больше 2 часов. Проверьте свободные места."]],
+    ["unconfirmed", ["Выход не подтвержден", "До начала не больше 30 минут. Свяжитесь с исполнителями."]],
+    ["checkin_missing", ["Нет отметки о приходе", "Смена началась. Проверьте явку исполнителей."]],
+  ]);
+  if (payload && alerts.has(payload.kind) && validOrderId(payload.order_id)
+      && typeof payload.event_id === "string" && /^[a-f0-9]{64}$/.test(payload.event_id)) {
+    const [title, body] = alerts.get(payload.kind);
+    const number = typeof payload.order_number === "string" ? payload.order_number.slice(0, 80).trim() : "";
+    event.waitUntil(self.registration.showNotification(
+      number ? title + " № " + number : title,
+      { body, icon: "/icons/Icon-192.png", tag: "gpm-logist:" + payload.event_id,
+        data: { ownerOrderId: payload.order_id } },
+    ));
+    return;
+  }
   if (payload && ["assignment_declined", "order_cancelled"].includes(payload.kind)
       && validOrderId(payload.order_id) && typeof payload.event_id === "string"
       && /^[a-f0-9]{64}$/.test(payload.event_id)) {

@@ -99,6 +99,11 @@ def prepare(directory):
             CREATE INDEX IF NOT EXISTS assignment_owner_subscriptions_by_account
             ON assignment_owner_subscriptions(account_id)
         """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS alert_receipts (
+                receipt TEXT PRIMARY KEY, retry_after INTEGER NOT NULL, expires INTEGER NOT NULL
+            )
+        """)
     db_path.chmod(0o600)
 
 
@@ -358,7 +363,18 @@ def _assignment_owner(order):
     return account_id, "logist"
 
 
-def _deliver_assignment_event(directory, kind, order, recipients, *, owner_role=None, event_id):
+def _reserve(directory, receipt):
+    # Shared by API processes. A crashed delivery can be reclaimed after the lease.
+    with _store(directory) as connection:
+        return connection.execute("""
+            INSERT INTO alert_receipts VALUES (?, unixepoch()+90, unixepoch()+604800)
+            ON CONFLICT(receipt) DO UPDATE SET retry_after=unixepoch()+90
+            WHERE retry_after > 0 AND retry_after <= unixepoch()
+        """, (receipt,)).rowcount == 1
+
+
+def _deliver_assignment_event(directory, kind, order, recipients, *, owner_role=None, event_id,
+                              deduplicate=False, still_valid=None):
     owner = owner_role is not None
     table, account = _subscription_target(owner=owner)
     if not recipients:
@@ -397,8 +413,17 @@ def _deliver_assignment_event(directory, kind, order, recipients, *, owner_role=
                 ).fetchone()
             if current is None:
                 continue
+            if deduplicate:
+                receipt = hashlib.sha256((event_id + ":" + device["endpoint"]).encode()).hexdigest()
+                if not _reserve(directory, receipt):
+                    continue
+                if still_valid is not None and not still_valid():
+                    continue
             try:
                 _send(session, vapid, device, payload, event_id[:32])
+                if deduplicate:
+                    with _store(directory) as connection:
+                        connection.execute("UPDATE alert_receipts SET retry_after=0 WHERE receipt=?", (receipt,))
             except WebPushException as error:
                 if error.response is not None and error.response.status_code in {404, 410}:
                     _remove_invalid(directory, device, owner=owner)

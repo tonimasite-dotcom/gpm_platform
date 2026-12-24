@@ -176,7 +176,20 @@ void main() {
         find.text('Условия заявки редактируются в CRM.'),
         company ? findsOneWidget : findsNothing,
       );
-      expect(find.text('Отменить заявку'), findsOneWidget);
+      expect(find.text('Отклонить публикацию'), findsOneWidget);
+      expect(find.text('Отменить заявку'), findsNothing);
+      api.order['status'] = 'PROCESSED';
+      if (company) api.order['source_instance'] = 'https://ts.workstaffcrm.ru';
+      await tester.pumpWidget(
+        MaterialApp(
+          key: const ValueKey('published'),
+          theme: buildGpmTheme(),
+          home: LogistOrderDetailsScreen(order: api.order, onUpdate: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Отменить заявку'), company ? findsNothing : findsOneWidget);
+      expect(find.text('Отклонить публикацию'), findsNothing);
     });
   }
 

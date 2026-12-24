@@ -21,7 +21,7 @@ from uuid import UUID, uuid4
 
 import yaml
 
-from app import crm_logist_ids, logist_admin, worker_payouts, worker_ratings
+from app import crm_logist_ids, logist_admin, worker_payouts, worker_ratings, logist_alerts
 from app import assignment_confirmation, crew_storage, crew_flow, crew_confirmation, crew_routes, order_changes, order_push
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -4189,6 +4189,8 @@ def persist_published_order(
                 else "non_ru" if incoming.get("national") == "no" else "any"
             )
         order = merge_existing_workflow_state(incoming, existing)
+        if existing is None and logist_alerts.is_ts(order):
+            logist_alerts.enqueue(order, "crm_order", str(order["id"]))
         write_order_in_connection(connection, order)
         if is_postgres_enabled():
             connection.commit()
@@ -4205,7 +4207,7 @@ def attendance_already_started(connection, order):
 
 
 def cancellation_needs_review(connection, order):
-    if (order.get("status") in {"DONE_PENDING", "CONVERTED"}
+    if (order.get("status") == "CONVERTED"
             or attendance_already_started(connection, order)
             or any(order.get(key) for key in ("paid_at", "completed_at", "client_paid",
                                                "accruals", "payouts", "worker_payments"))):
@@ -5635,6 +5637,8 @@ def decide_worker_assignment_atomically(order_id, user, revision, accepted, back
             }
             order_changes.clear(order, account_id)
         confirmation["status"] = decision
+        if accepted:
+            logist_alerts.enqueue(order, "worker_confirmed", revision)
         write_order_in_connection(connection, order)
         record_audit_event_in_connection(
             connection, event_type="order_assignment_decided", outcome="success",
@@ -5688,6 +5692,7 @@ def apply_to_order_atomically(
             }
             applications.append(existing)
             order["applications"] = applications
+            logist_alerts.enqueue(order, "worker_applied", existing["id"])
             write_order_in_connection(connection, order)
             record_audit_event_in_connection(
                 connection,
@@ -6666,6 +6671,16 @@ async def startup() -> None:
         database_has_active_accounts
     ):
         raise RuntimeError("at least one active DB-backed app account is required")
+    if order_push._directory() is not None:
+        app.state.alert_task = asyncio.create_task(logist_alerts.run())
+
+
+@app.on_event("shutdown")
+async def stop_alerts():
+    task = getattr(app.state, "alert_task", None)
+    if task:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 @app.get("/health")
