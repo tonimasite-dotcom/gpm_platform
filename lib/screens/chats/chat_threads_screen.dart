@@ -231,7 +231,10 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
               else
                 Material(
                   color: GpmColors.surface,
-                  borderRadius: BorderRadius.circular(20),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: GpmColors.softLine),
+                  ),
                   clipBehavior: Clip.antiAlias,
                   child: Column(
                     children: [
@@ -298,10 +301,10 @@ class _ThreadRow extends StatelessWidget {
     minVerticalPadding: 12,
     leading: CircleAvatar(
       radius: 23,
-      backgroundColor: thread.isArchived ? GpmColors.page : GpmColors.brandSoft,
+      backgroundColor: thread.isArchived ? GpmColors.page : GpmColors.mint,
       child: Icon(
         thread.isArchived ? Icons.archive_outlined : Icons.forum_outlined,
-        color: thread.isArchived ? GpmColors.muted : GpmColors.redInk,
+        color: thread.isArchived ? GpmColors.muted : GpmColors.business,
         size: 22,
       ),
     ),

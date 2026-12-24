@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../theme/gpm_theme.dart';
+
 class OrderAddressLink extends StatelessWidget {
   const OrderAddressLink({
     super.key,
@@ -44,9 +46,11 @@ class OrderAddressLink extends StatelessWidget {
           '$prefix$address',
           maxLines: maxLines,
           overflow: maxLines == null ? null : TextOverflow.ellipsis,
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.primary,
+          style: const TextStyle(
+            color: GpmColors.business,
+            fontWeight: FontWeight.w600,
             decoration: TextDecoration.underline,
+            decorationThickness: 0.7,
           ),
         ),
       ),

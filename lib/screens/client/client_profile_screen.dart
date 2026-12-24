@@ -459,15 +459,15 @@ class _ProfileHeader extends StatelessWidget {
       decoration: BoxDecoration(
         color: GpmColors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: GpmColors.line),
+        border: Border.all(color: GpmColors.softLine),
       ),
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Row(
           children: [
             CircleAvatar(
-              backgroundColor: GpmColors.red,
-              foregroundColor: Colors.white,
+              backgroundColor: GpmColors.brandSoft,
+              foregroundColor: GpmColors.redInk,
               child: Icon(icon),
             ),
             const SizedBox(width: 12),
