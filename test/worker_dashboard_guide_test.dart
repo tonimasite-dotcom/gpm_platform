@@ -49,6 +49,10 @@ void main() {
     await tester.pumpAndSettle();
     final header = find.text('Как начать работу');
     expect(header.hitTestable(), findsOneWidget);
+    final refresh = tester.widget<RefreshIndicator>(find.byType(RefreshIndicator));
+    await refresh.onRefresh();
+    await tester.pumpAndSettle();
+    expect(header.hitTestable(), findsOneWidget);
     expect(
       tester.getTopLeft(header).dy,
       lessThan(tester.getTopLeft(find.text('Кабинет исполнителя')).dy),

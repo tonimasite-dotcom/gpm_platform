@@ -87,7 +87,7 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
           !_busy &&
           (ModalRoute.of(context)?.isCurrent ?? true) &&
           TickerMode.of(context)) {
-        setState(() => _future = gpmApi.getCrewAttendance(widget.orderId));
+        _refreshAttendance();
       }
     });
   }
@@ -96,6 +96,13 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
   void dispose() {
     _timer?.cancel();
     super.dispose();
+  }
+
+  void _refreshAttendance() {
+    final request = gpmApi.getCrewAttendance(widget.orderId);
+    setState(() {
+      _future = request;
+    });
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -291,9 +298,7 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
               children: [
                 const Text('Не удалось обновить онлайн-табель'),
                 TextButton(
-                  onPressed: () => setState(
-                    () => _future = gpmApi.getCrewAttendance(widget.orderId),
-                  ),
+                  onPressed: _refreshAttendance,
                   child: const Text('Повторить'),
                 ),
               ],

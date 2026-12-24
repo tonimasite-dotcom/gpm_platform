@@ -51,8 +51,11 @@ class _WorkerDashboardScreenState extends State<WorkerDashboardScreen> {
   }
 
   Future<void> _reload() async {
-    setState(() => _future = _loadDashboard());
-    await _future;
+    final request = _loadDashboard();
+    setState(() {
+      _future = request;
+    });
+    await request;
   }
 
   @override
