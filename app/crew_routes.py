@@ -112,6 +112,15 @@ def register(app):
             raise HTTPException(422, "Неизвестное действие табеля")
         return await asyncio.to_thread(functions[operation], order_id, body)
 
+    @app.post("/app-api/integration/ts-shift-reconciliation/{order_id:path}")
+    async def ts_shift_reconciliation(order_id: str, request: Request, response: Response,
+                                      x_gpm_app_token: str | None = Header(default=None)):
+        s.api().check_token(x_gpm_app_token)
+        response.headers["Cache-Control"] = "no-store"
+        body = await s.api().bounded_json_payload(request, max_bytes=1024)
+        from app import shift_reconciliation
+        return await asyncio.to_thread(shift_reconciliation.snapshot, order_id, body)
+
     @app.post("/app-api/integration/ts-assignment/{order_id:path}")
     async def ts_assignment(order_id: str, request: Request, response: Response,
                             x_gpm_app_token: str | None = Header(default=None)):

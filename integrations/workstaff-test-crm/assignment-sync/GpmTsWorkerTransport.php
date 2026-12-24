@@ -67,6 +67,17 @@ final class GpmTsWorkerTransport
         return $this->request('/app-api/integration/ts-assignment-roster/' . rawurlencode($number), $payload);
     }
 
+    public function shiftSnapshot(string $number, string $sender): array
+    {
+        if ($number === '' || $number !== (string) env('GPM_TS_SHIFT_RECONCILIATION_ORDER', '')) {
+            throw new \DomainException('Заявка не выбрана для сверки');
+        }
+        return $this->request('/app-api/integration/ts-shift-reconciliation/' . rawurlencode($number), [
+            'source_instance' => GpmAppOrderSync::INSTANCE,
+            'sender_crm_id' => $sender,
+        ]);
+    }
+
     public function statuses(string $cursor): array
     {
         return $this->request('/app-api/integration/ts-worker-statuses', [
