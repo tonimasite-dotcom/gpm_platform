@@ -256,12 +256,21 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
               ],
             ),
           ),
-          const TabBar(
-            tabs: [
-              Tab(text: 'Доступные'),
-              Tab(text: 'Мои'),
-              Tab(text: 'История'),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
+              final scroll = constraints.maxWidth < 296 * scale;
+              return TabBar(
+                isScrollable: scroll,
+                tabAlignment: scroll ? TabAlignment.start : TabAlignment.fill,
+                labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                tabs: const [
+                  Tab(text: 'Доступные'),
+                  Tab(text: 'Мои'),
+                  Tab(text: 'История'),
+                ],
+              );
+            },
           ),
           Expanded(
             child: TabBarView(
@@ -365,37 +374,81 @@ class OrdersList extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ListTile(
-                title: Text(order['title'] ?? order['description'] ?? 'Заказ'),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                title: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
                   children: [
-                    const SizedBox(height: 4),
-                    _LocationLine(order: order),
-                    const SizedBox(height: 4),
-                    Text('🗓 ${formatOrderSchedule(order['scheduled_at'])}'),
-                    const SizedBox(height: 4),
                     Text(
-                      _isRecruitmentClosedForWorker(order)
-                          ? '👷 Набор исполнителей завершен'
-                          : '👷 ${order['assigned_count'] ?? 0}/${order['workers_count']} чел. × ${order['hours']} ч',
+                      order['title'] ?? order['description'] ?? 'Заказ',
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    const SizedBox(height: 4),
                     OrderStatusPill(text: statusText, color: color),
-                    const SizedBox(height: 4),
-                    Text(
-                      workerRateText(order),
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    for (final line in workerPaymentLines(order).skip(1)) ...[
-                      const SizedBox(height: 4),
-                      Text(line),
-                    ],
-                    const SizedBox(height: 5),
-                    OrderPublishedAtMarker(
-                      createdAt: order['created_at'],
-                      changedAt: order['terms_changed_at'],
-                    ),
                   ],
+                ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final details = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _LocationLine(order: order),
+                          const SizedBox(height: 4),
+                          OrderMeta(
+                            Icons.calendar_today_outlined,
+                            Text(formatOrderSchedule(order['scheduled_at'])),
+                          ),
+                          const SizedBox(height: 4),
+                          OrderMeta(
+                            Icons.groups_outlined,
+                            Text(
+                              _isRecruitmentClosedForWorker(order)
+                                  ? 'Набор исполнителей завершен'
+                                  : '${order['assigned_count'] ?? 0}/${order['workers_count']} чел. × ${order['hours']} ч',
+                            ),
+                          ),
+                        ],
+                      );
+                      final payment = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            workerRateText(order),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: GpmColors.graphite,
+                            ),
+                          ),
+                          for (final line in workerPaymentLines(order).skip(1)) ...[
+                            const SizedBox(height: 4),
+                            Text(line),
+                          ],
+                          const SizedBox(height: 6),
+                          OrderPublishedAtMarker(
+                            createdAt: order['created_at'],
+                            changedAt: order['terms_changed_at'],
+                          ),
+                        ],
+                      );
+                      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+                      if (constraints.maxWidth >= 630 * scale) {
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: details),
+                            const SizedBox(width: 16),
+                            Expanded(child: payment),
+                          ],
+                        );
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [details, const SizedBox(height: 8), payment],
+                      );
+                    },
+                  ),
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () async {
@@ -413,10 +466,16 @@ class OrdersList extends StatelessWidget {
                   order['is_assigned_to_worker'] != true)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                  child: _WorkerOrderApplyButton(
-                    key: ValueKey(order['id']),
-                    order: order,
-                    onChanged: onChanged,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: _WorkerOrderApplyButton(
+                        key: ValueKey(order['id']),
+                        order: order,
+                        onChanged: onChanged,
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -561,9 +620,9 @@ class _LocationLine extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (address.isNotEmpty)
-          OrderAddressLink(order: order, prefix: '📍 '),
+          OrderMeta(Icons.place_outlined, OrderAddressLink(order: order)),
         if (address.isNotEmpty && metro.isNotEmpty) const SizedBox(height: 4),
-        if (metro.isNotEmpty) Text('🚇 $metro'),
+        if (metro.isNotEmpty) OrderMeta(Icons.subway_outlined, Text(metro)),
       ],
     );
   }

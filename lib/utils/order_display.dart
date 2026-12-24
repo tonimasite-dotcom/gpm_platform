@@ -7,6 +7,28 @@ const orderCardShape = RoundedRectangleBorder(
   side: BorderSide(color: GpmColors.softLine),
 );
 
+class OrderMeta extends StatelessWidget {
+  const OrderMeta(this.icon, this.child, {super.key});
+
+  final IconData icon;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(icon, size: 16, color: GpmColors.muted),
+        ),
+        const SizedBox(width: 7),
+        Expanded(child: child),
+      ],
+    );
+  }
+}
+
 /// Use the same readable status colors on cards in all three roles.
 class OrderStatusPill extends StatelessWidget {
   const OrderStatusPill({super.key, required this.text, required this.color});
