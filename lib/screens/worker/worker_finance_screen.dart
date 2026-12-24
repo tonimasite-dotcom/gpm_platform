@@ -105,7 +105,7 @@ class _WorkerFinanceScreenState extends State<WorkerFinanceScreen> {
                 decoration: BoxDecoration(
                   color: GpmColors.surface,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: GpmColors.line),
+                  border: Border.all(color: GpmColors.softLine),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -127,7 +127,7 @@ class _WorkerFinanceScreenState extends State<WorkerFinanceScreen> {
                       alignment: Alignment.centerRight,
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       decoration: BoxDecoration(
-                        color: GpmColors.yellowSoft,
+                        color: GpmColors.honey,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: GpmColors.softLine),
                       ),
@@ -137,7 +137,7 @@ class _WorkerFinanceScreenState extends State<WorkerFinanceScreen> {
                         style: const TextStyle(
                           color: GpmColors.black,
                           fontSize: 26,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),

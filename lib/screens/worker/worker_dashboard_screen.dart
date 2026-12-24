@@ -87,7 +87,7 @@ class _WorkerDashboardScreenState extends State<WorkerDashboardScreen> {
                 decoration: BoxDecoration(
                   color: GpmColors.surface,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: GpmColors.line),
+                  border: Border.all(color: GpmColors.softLine),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -122,7 +122,7 @@ class _WorkerDashboardScreenState extends State<WorkerDashboardScreen> {
                     Expanded(
                       child: _DashboardStat(
                         icon: Icons.star_outline,
-                        accent: GpmColors.yellow,
+                        accent: GpmColors.yellowInk,
                         label: 'Рейтинг',
                         value: '${_asInt(profile['rating'])}',
                       ),
@@ -131,7 +131,7 @@ class _WorkerDashboardScreenState extends State<WorkerDashboardScreen> {
                     Expanded(
                       child: _DashboardStat(
                         icon: Icons.account_balance_wallet_outlined,
-                        accent: GpmColors.graphite,
+                        accent: GpmColors.business,
                         label: 'Выплаты',
                         value:
                             '${_formatMoney(_asInt(summary['available_balance']))} ₽',
@@ -179,7 +179,16 @@ class _DashboardStat extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: accent, size: 20),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(7),
+              child: Icon(icon, color: accent, size: 20),
+            ),
+          ),
           const SizedBox(height: 8),
           FittedBox(
             fit: BoxFit.scaleDown,

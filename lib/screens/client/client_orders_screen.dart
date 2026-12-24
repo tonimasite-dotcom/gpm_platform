@@ -139,33 +139,20 @@ class _ClientOrdersScreenState extends State<ClientOrdersScreen> {
 
                   return Card(
                     shape: orderCardShape,
-                    elevation: 2,
+                    elevation: 0,
                     margin: const EdgeInsets.symmetric(vertical: 6),
                     child: ListTile(
-                      title: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      title: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 6,
                         children: [
-                          Expanded(
-                            child: Text(
-                              order['title'] ?? 'Заказ',
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          Text(
+                            order['title'] ?? 'Заказ',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: color.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                            child: Text(
-                              status,
-                              style: TextStyle(fontSize: 11, color: color),
-                            ),
-                          ),
+                          OrderStatusPill(text: status, color: color),
                         ],
                       ),
                       subtitle: Column(
@@ -442,27 +429,15 @@ class _ClientOrderDetailsScreenState extends State<ClientOrderDetailsScreen> {
                   '${formatOrderSchedule(order['scheduled_at'])}',
                 ),
                 const SizedBox(height: 12),
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     const Text('Статус: '),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: orderStatusColor(
-                          order['status'],
-                        ).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                      child: Text(
-                        orderStatusText(order['status']),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: orderStatusColor(order['status']),
-                        ),
-                      ),
+                    OrderStatusPill(
+                      text: orderStatusText(order['status']),
+                      color: orderStatusColor(order['status']),
                     ),
                   ],
                 ),

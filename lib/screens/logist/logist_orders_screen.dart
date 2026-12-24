@@ -513,24 +513,30 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
 
     return Card(
       shape: orderCardShape,
-      elevation: 2,
+      elevation: 0,
       margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
       child: Column(
         children: [
           ListTile(
-            title: Row(
+            title: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: Text(
-                    order['title'] ?? 'Заказ',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
+                Text(
+                  order['title'] ?? 'Заказ',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
-                if (isExternalOrder) ...[
-                  const _StatusPill(text: 'Внешняя', color: Colors.indigo),
-                  const SizedBox(width: 6),
-                ],
-                _StatusPill(text: status, color: color),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    if (isExternalOrder)
+                      const OrderStatusPill(text: 'Внешняя', color: Colors.indigo),
+                    OrderStatusPill(text: status, color: color),
+                  ],
+                ),
               ],
             ),
             subtitle: Column(
@@ -566,7 +572,7 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
                       ? 'Новых откликов нет'
                       : 'Новых откликов: $pendingCount',
                   style: TextStyle(
-                    color: pendingCount == 0 ? Colors.grey[600] : Colors.orange,
+                    color: pendingCount == 0 ? GpmColors.muted : GpmColors.yellowInk,
                     fontWeight: pendingCount == 0
                         ? FontWeight.normal
                         : FontWeight.bold,
@@ -1015,7 +1021,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  const _StatusPill(
+                  const OrderStatusPill(
                     text: 'Источник: внешняя система',
                     color: Colors.indigo,
                   ),
@@ -1081,7 +1087,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
             ],
             const SizedBox(height: 8),
             const SizedBox(height: 8),
-            _StatusPill(text: status, color: color),
+            OrderStatusPill(text: status, color: color),
             const SizedBox(height: 20),
             if (order['moderation_parent_id'] == null)
               OrderAttendancePanel(orderId: order['id'].toString()),
@@ -1419,7 +1425,7 @@ class _ApplicationCard extends StatelessWidget {
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
-                _StatusPill(
+                OrderStatusPill(
                   text: confirmationText ?? _applicationStatusText(status),
                   color: confirmation == 'PENDING' ? Colors.orange : _applicationStatusColor(status),
                 ),
@@ -1431,11 +1437,11 @@ class _ApplicationCard extends StatelessWidget {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  _StatusPill(
+                  OrderStatusPill(
                     text: 'Группа $priorityGroup',
                     color: _priorityColor(priorityGroup),
                   ),
-                  _StatusPill(
+                  OrderStatusPill(
                     text: worker['employment_type'] == 'state'
                         ? 'Штатный'
                         : 'Наемник',
@@ -1443,7 +1449,7 @@ class _ApplicationCard extends StatelessWidget {
                         ? Colors.purple
                         : Colors.blue,
                   ),
-                  _StatusPill(
+                  OrderStatusPill(
                     text: worker['nationality'] == null
                         ? 'Гражданство не указано'
                         : worker['nationality'] == true
@@ -1453,13 +1459,13 @@ class _ApplicationCard extends StatelessWidget {
                         ? Colors.green
                         : Colors.orange,
                   ),
-                  _StatusPill(
+                  OrderStatusPill(
                     text: hasPassport
                         ? 'Паспорт подтвержден'
                         : 'Паспорт не подтвержден',
                     color: hasPassport ? Colors.green : Colors.orange,
                   ),
-                  _StatusPill(
+                  OrderStatusPill(
                     text: hasInn ? 'Самозанятый' : 'Без ИНН',
                     color: hasInn ? Colors.green : Colors.grey,
                   ),
@@ -1538,24 +1544,6 @@ class _OrderFact extends StatelessWidget {
   }
 }
 
-class _StatusPill extends StatelessWidget {
-  final String text;
-  final Color color;
-
-  const _StatusPill({required this.text, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(3),
-      ),
-      child: Text(text, style: TextStyle(fontSize: 11, color: color)),
-    );
-  }
-}
 
 String _minPayText(Map<String, dynamic> order) {
   return hoursText(order['min_time'] ?? order['hours']);

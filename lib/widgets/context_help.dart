@@ -39,8 +39,8 @@ class ContextHelpButton extends StatelessWidget {
         child: IconButton(
           onPressed: () => _openHelp(context),
           icon: const Icon(Icons.help_outline_rounded, size: 20),
-          color: GpmColors.yellowInk,
-          style: IconButton.styleFrom(backgroundColor: GpmColors.yellowSoft),
+          color: GpmColors.business,
+          style: IconButton.styleFrom(backgroundColor: GpmColors.mint),
         ),
       ),
     );

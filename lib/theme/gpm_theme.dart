@@ -10,7 +10,7 @@ class GpmColors {
   static const brandSoft = Color(0xFFFEF2F2);
   static const businessSoft = Color(0xFFECFDF5);
   static const redInk = Color(0xFFB91C1C);
-  static const muted = Color(0xFF64748B);
+  static const muted = Color(0xFF596A80);
   static const softLine = Color(0xFFE2E8F0);
   // Helmet fill sampled from the bundled GPM logo.
   static const helmetYellow = Color(0xFFFFCC00);
@@ -26,7 +26,7 @@ class GpmColors {
   static const graphite = Color(0xFF1E293B);
   static const line = Color(0xFFCBD5E1);
   static const surface = Color(0xFFFFFFFF);
-  static const page = Color(0xFFF5F6F8);
+  static const page = Color(0xFFF5F7FA);
 }
 
 // Opt-in only: client role alone does not identify a legal entity.
@@ -37,8 +37,8 @@ ThemeData buildGpmTheme({GpmAudience audience = GpmAudience.personal}) {
   final brand = isBusiness ? GpmColors.business : GpmColors.brandRed;
   final action = isBusiness ? GpmColors.business : GpmColors.redAction;
   const actionInk = Colors.white;
-  final selection = isBusiness ? GpmColors.business : GpmColors.helmetYellow;
-  final selectionInk = isBusiness ? Colors.white : GpmColors.black;
+  final selection = isBusiness ? GpmColors.business : GpmColors.yellowSoft;
+  final selectionInk = isBusiness ? Colors.white : GpmColors.yellowInk;
   final ink = isBusiness ? GpmColors.business : GpmColors.graphite;
   final focus = isBusiness ? GpmColors.business : GpmColors.yellowInk;
   final soft = isBusiness ? GpmColors.businessSoft : GpmColors.yellowSoft;
@@ -94,13 +94,13 @@ ThemeData buildGpmTheme({GpmAudience audience = GpmAudience.personal}) {
       elevation: 0,
       margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: const BorderSide(color: GpmColors.line),
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: GpmColors.softLine),
       ),
     ),
-    dividerTheme: const DividerThemeData(color: GpmColors.line, thickness: 1),
+    dividerTheme: const DividerThemeData(color: GpmColors.softLine, thickness: 1),
     inputDecorationTheme: InputDecorationTheme(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       labelStyle: const TextStyle(color: GpmColors.muted),
       floatingLabelStyle: TextStyle(color: focus),
       prefixIconColor: GpmColors.muted,
@@ -199,6 +199,7 @@ ThemeData buildGpmTheme({GpmAudience audience = GpmAudience.personal}) {
       ),
     ),
     chipTheme: ChipThemeData(
+      backgroundColor: GpmColors.surface,
       selectedColor: selection,
       secondarySelectedColor: selection,
       labelStyle: const TextStyle(
@@ -214,7 +215,7 @@ ThemeData buildGpmTheme({GpmAudience audience = GpmAudience.personal}) {
       ),
       checkmarkColor: selectionInk,
       side: const BorderSide(color: GpmColors.softLine),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: const StadiumBorder(),
     ),
     bottomNavigationBarTheme: BottomNavigationBarThemeData(
       backgroundColor: GpmColors.surface,
@@ -222,12 +223,14 @@ ThemeData buildGpmTheme({GpmAudience audience = GpmAudience.personal}) {
       unselectedItemColor: GpmColors.muted,
       type: BottomNavigationBarType.fixed,
       elevation: 0,
-      selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600),
+      selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w800),
+      unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600),
     ),
     tabBarTheme: TabBarThemeData(
       labelColor: ink,
-      unselectedLabelColor: GpmColors.graphite,
-      indicatorColor: selection,
+      unselectedLabelColor: GpmColors.muted,
+      dividerColor: GpmColors.softLine,
+      indicatorColor: isBusiness ? GpmColors.business : GpmColors.helmetYellow,
       indicatorSize: TabBarIndicatorSize.label,
       labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
     ),

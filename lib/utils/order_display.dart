@@ -3,9 +3,33 @@ import 'package:flutter/material.dart';
 import '../theme/gpm_theme.dart';
 
 const orderCardShape = RoundedRectangleBorder(
-  borderRadius: BorderRadius.all(Radius.circular(10)),
-  side: BorderSide(color: GpmColors.line),
+  borderRadius: BorderRadius.all(Radius.circular(16)),
+  side: BorderSide(color: GpmColors.softLine),
 );
+
+/// Use the same readable status colors on cards in all three roles.
+class OrderStatusPill extends StatelessWidget {
+  const OrderStatusPill({super.key, required this.text, required this.color});
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = Color.alphaBlend(GpmColors.black.withValues(alpha: .42), color);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .10),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(color: ink, fontSize: 12, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+}
 
 int _paymentNumber(dynamic value) => int.tryParse(value?.toString() ?? '') ?? 0;
 
@@ -157,8 +181,8 @@ class OrderPublishedAtMarker extends StatelessWidget {
         _marker(
           text: 'Опубликовано $publishedAt',
           icon: Icons.schedule_rounded,
-          background: GpmColors.yellow,
-          foreground: GpmColors.black,
+          background: GpmColors.page,
+          foreground: GpmColors.muted,
         ),
       if (editedAt != null)
         _marker(

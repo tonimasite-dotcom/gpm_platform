@@ -199,7 +199,7 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
 
   String _emptyText(String original) => _dayFilter == WorkerOrderDay.all
       ? original
-      : 'На выбранную дату заказов в этой вкладке нет';
+      : 'На эту дату заявок нет';
 
   @override
   Widget build(BuildContext context) {
@@ -321,9 +321,29 @@ class OrdersList extends StatelessWidget {
     if (orders.isEmpty) {
       return ListView(
         children: [
-          SizedBox(
-            height: MediaQuery.sizeOf(context).height * 0.45,
-            child: Center(child: Text(emptyText)),
+          Container(
+            constraints: BoxConstraints(
+              minHeight: MediaQuery.sizeOf(context).height * 0.38,
+            ),
+            padding: const EdgeInsets.all(20),
+            alignment: Alignment.center,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircleAvatar(
+                  radius: 25,
+                  backgroundColor: GpmColors.surface,
+                  foregroundColor: GpmColors.muted,
+                  child: Icon(Icons.event_note_rounded),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  emptyText,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
           ),
         ],
       );
@@ -360,7 +380,7 @@ class OrdersList extends StatelessWidget {
                           : '👷 ${order['assigned_count'] ?? 0}/${order['workers_count']} чел. × ${order['hours']} ч',
                     ),
                     const SizedBox(height: 4),
-                    _StatusPill(text: statusText, color: color),
+                    OrderStatusPill(text: statusText, color: color),
                     const SizedBox(height: 4),
                     Text(
                       workerRateText(order),
@@ -791,7 +811,7 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
                         value: order['shift_description'],
                       ),
                     const SizedBox(height: 8),
-                    _StatusPill(
+                    OrderStatusPill(
                       text: _workerStatusText(order),
                       color: _workerStatusColor(order),
                     ),
@@ -964,24 +984,6 @@ class _WorkerOrderChangeSummary extends StatelessWidget {
   }
 }
 
-class _StatusPill extends StatelessWidget {
-  final String text;
-  final Color color;
-
-  const _StatusPill({required this.text, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(3),
-      ),
-      child: Text(text, style: TextStyle(fontSize: 11, color: color)),
-    );
-  }
-}
 
 class _OrderFact extends StatelessWidget {
   final String label;
