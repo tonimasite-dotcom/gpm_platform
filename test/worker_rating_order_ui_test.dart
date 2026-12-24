@@ -7,6 +7,8 @@ import 'package:gpm_platform/screens/logist/logist_orders_screen.dart';
 import 'package:gpm_platform/theme/gpm_theme.dart';
 import 'package:gpm_platform/widgets/worker_rating.dart';
 
+import 'support/assignment_link_stub.dart'
+    if (dart.library.js_interop) 'support/assignment_link_web.dart';
 import 'worker_rating_v2_test.dart' show RatingUiApi;
 
 class RatingOrderUiApi extends RatingUiApi {
@@ -116,6 +118,7 @@ class RatingOrderUiApi extends RatingUiApi {
 }
 
 void main() {
+  setUpAll(installEmptyAssignmentLink);
   late RatingOrderUiApi api;
   setUp(() {
     dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');

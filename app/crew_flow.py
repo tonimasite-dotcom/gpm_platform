@@ -12,6 +12,7 @@ def _member(connection, order, worker_id, action, location, *, session_id=None, 
     order_id = str(order["id"])
     order_changes.require_review(order, worker_id)
     assignment_confirmation.require_confirmed(order, worker_id)
+    s.require_attendance_time(order, action)
     if not s.eligible(connection, order_id, worker_id, action):
         raise HTTPException(409, "Это действие для исполнителя сейчас недоступно")
     existing = s.one(connection, f"""SELECT evidence_id FROM {s.MEMBERS}
@@ -82,6 +83,7 @@ def _start(connection, order, user, action, location):
     order_id = str(order["id"])
     s.expire_unconfirmed(connection, order_id)
     action = s.action_value(action) if action else s.next_action(connection, order_id, s.actor(user))
+    s.require_attendance_time(order, action)
     existing = s.one(connection, f"""SELECT * FROM {s.SESSIONS}
         WHERE order_id=? AND leader_account_id=? AND status IN ('collecting','awaiting_confirmation')
         ORDER BY created_at DESC LIMIT 1""", (order_id, s.actor(user)))
@@ -156,6 +158,7 @@ def scan(session_id, user, token, location):
         assignment_confirmation.require_confirmed(order, proof["worker_account_id"])
         if not s.eligible(connection, str(order["id"]), proof["worker_account_id"], proof["action"]):
             raise HTTPException(409, "Отметка исполнителя уже изменилась")
+        s.require_attendance_time(order, session["action"], event_at=proof["issued_at"])
         scanner = s.geo_evidence(location, order)
         valid = scanner["status"] == "valid" and s.decode(proof["worker_evidence"]).get("status") == "valid"
         s.query(connection, f"""UPDATE {s.MEMBERS} SET session_id=?,collected_at=?,scanned_by=?,
@@ -172,6 +175,7 @@ def _freeze(connection, order, user, session, public_api_url):
     s.require_roster(session, order)
     if session["status"] not in {"collecting", "awaiting_confirmation"}:
         raise HTTPException(409, "Этот сбор уже завершен")
+    s.require_attendance_time(order, session["action"], event_at=session["created_at"])
     if session.get("final_challenge_id"):
         previous = s.one(connection, f"SELECT * FROM {s.api().ATTENDANCE_CHALLENGES_TABLE_NAME} WHERE challenge_id=?",
                          (session["final_challenge_id"],))
@@ -316,8 +320,9 @@ def _can_enable_order_manually(connection, user):
 def state(order_id, user):
     with s.transaction() as connection:
         order = s.load_order(connection, order_id, user)
+        window = s.check_in_window(order) if user.get("role") == "worker" else {}
         if not s.protected(order) and not order.get("crew_leader_sync_managed") and (not s.enabled() or user.get("role") != "logist"):
-            return {"enabled": False}
+            return {"enabled": False, **window}
         s.expire_unconfirmed(connection, str(order["id"]))
         role = user.get("role")
         assigned = s.assigned(order)
@@ -340,7 +345,7 @@ def state(order_id, user):
         session = s.one(connection, f"""SELECT * FROM {s.SESSIONS} WHERE order_id=? AND leader_account_id=?
             AND status IN ('collecting','awaiting_confirmation') ORDER BY created_at DESC LIMIT 1""",
             (str(order["id"]), s.actor(user))) if is_leader else None
-        return {"enabled": True, "setup_required": not s.protected(order), "paused": not s.enabled() or bool(order.get("crew_leader_sync_blocked")), "role": role, "is_leader": is_leader,
+        return {**window, "enabled": True, "setup_required": not s.protected(order), "paused": not s.enabled() or bool(order.get("crew_leader_sync_blocked")), "role": role, "is_leader": is_leader,
                 "mode": "solo" if len(assigned) == 1 else "crew", "leader_account_id": leader_id,
                 "leader_name": leader_name, "leader_in_crm": order.get("source_instance") == s.api().CRM_SYNC_INSTANCE,
                 "manual_enable_allowed": _can_enable_order_manually(connection, user),

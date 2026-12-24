@@ -1,6 +1,7 @@
 """Approved additive storage and authorization helpers for QR crew attendance."""
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import hashlib
 import json
 import math
@@ -123,6 +124,46 @@ def require_open(order, *, allow_blocked=False):
         raise HTTPException(409, order["crew_leader_sync_blocked"])
     if order.get("status") not in {"PROCESSED", "IN_PROCESS"}:
         raise HTTPException(409, "Заявка сейчас не принимает отметки")
+
+
+CHECK_IN_LEAD = timedelta(minutes=15)
+
+
+def _check_in_opens_at(order):
+    # GPM sends offsets. Older CRM timestamps may use the order's local zone.
+    raw = str(order.get("scheduled_at") or "").strip()
+    if len(raw) < 16 or raw[10] not in ("T", " "):
+        return None
+    try:
+        start = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if start.tzinfo is None:
+            zone = ZoneInfo(str(order.get("timezone") or "Europe/Moscow"))
+            start = start.replace(tzinfo=zone)
+        return start.astimezone(timezone.utc) - CHECK_IN_LEAD
+    except (ValueError, OverflowError, ZoneInfoNotFoundError):
+        return None
+
+
+def check_in_window(order):
+    opens_at = _check_in_opens_at(order)
+    return {
+        "check_in_allowed": opens_at is not None and now() >= opens_at,
+        "check_in_opens_at": stamp(opens_at) if opens_at is not None else None,
+    }
+
+
+def require_attendance_time(order, action, *, event_at=None):
+    if action != "check_in":
+        return
+    opens_at = _check_in_opens_at(order)
+    if opens_at is None:
+        raise HTTPException(409, "Уточните время начала смены у логиста")
+    if now() < opens_at:
+        raise HTTPException(409, "Приход можно отметить за 15 минут до начала смены")
+    if event_at is not None:
+        event = api().parse_db_datetime(event_at)
+        if event is None or event < opens_at:
+            raise HTTPException(409, "Отметка сделана слишком рано. Повторите приход по QR")
 
 
 def require_enabled():

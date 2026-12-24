@@ -10,6 +10,8 @@ import json
 import os
 import secrets
 import unittest
+from datetime import timedelta
+from unittest.mock import patch
 
 from fastapi import HTTPException
 
@@ -75,9 +77,11 @@ class WorkerJourney(unittest.TestCase):
     def snapshot(self):
         return feed.live_snapshot(self.oid, {**self.sender, "operation": feed.LIVE_OPERATION})
 
-    def approve(self, slots=1):
+    def approve(self, slots=1, *, starts_at=None):
         self.sender = {"source_instance": api.CRM_SYNC_INSTANCE, "sender_crm_id": "#1"}
         body = sample_payload(source="crm")
+        if starts_at is not None:
+            body["order_data"]["completion_date"]["date"] = api.serialize_datetime(starts_at)
         body.update(city="Санкт-Петербург", source_instance=api.CRM_SYNC_INSTANCE,
                     source_system="workstaff", logist_crm_id="#1")
         body["order_data"]["loaders"]["loader_count"] = slots
@@ -318,7 +322,8 @@ class WorkerJourney(unittest.TestCase):
 
     def test_registration_to_rating_and_acceptance(self):
         self.register()
-        self.approve()
+        start = api.utc_now() + timedelta(days=1)
+        self.approve(starts_at=start)
         api.decide_worker_assignment_atomically(self.oid, self.worker, self.revision, accepted=True)
         result = crew_leader_sync.sync(self.oid, {
             **self.sender, "operation": "leader",
@@ -328,14 +333,23 @@ class WorkerJourney(unittest.TestCase):
         # Even a successful unique brigadier phone match is not a permanent link.
         self.assertEqual(self.snapshot()["deferred_count"], 1)
         self.link()
-        for action in ("check_in", "check_out"):
-            qr = crew_flow.presence(self.oid, self.worker, self.geo(), action)
-            token = qr["confirmation_url"].rsplit("/", 1)[-1]
-            code = api.guest_confirm_attendance(token=token)["completion_code"]
-            api.complete_guest_attendance_by_worker(self.worker, code)
-            with self.assertRaises(HTTPException) as repeat:
+        before = api.get_order(self.oid)
+        self.assertEqual(api.parse_db_datetime(before["scheduled_at"]), start)
+        with self.assertRaises(HTTPException) as early:
+            crew_flow.presence(self.oid, self.worker, self.geo(), "check_in")
+        self.assertEqual(early.exception.status_code, 409)
+        self.assertIn("15 минут", early.exception.detail)
+        self.assertEqual(api.get_order(self.oid)["status"], before["status"])
+        self.assertIsNone(api.list_order_attendance(self.oid, self.worker)["attendance"][0]["check_in_at"])
+        with patch.object(api, "utc_now", return_value=start):
+            for action in ("check_in", "check_out"):
+                qr = crew_flow.presence(self.oid, self.worker, self.geo(measured_at=api.serialize_datetime(start)), action)
+                token = qr["confirmation_url"].rsplit("/", 1)[-1]
+                code = api.guest_confirm_attendance(token=token)["completion_code"]
                 api.complete_guest_attendance_by_worker(self.worker, code)
-            self.assertEqual(repeat.exception.status_code, 409)
+                with self.assertRaises(HTTPException) as repeat:
+                    api.complete_guest_attendance_by_worker(self.worker, code)
+                self.assertEqual(repeat.exception.status_code, 409)
         rows = api.list_order_attendance(self.oid, self.worker)["attendance"]
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0]["check_in_at"] and rows[0]["check_out_at"])

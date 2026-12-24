@@ -2887,6 +2887,7 @@ def create_attendance_challenge(
         )
         if attendance is None or attendance["check_in_at"] is None:
             action = "check_in"
+            crew_storage.require_attendance_time(order, action, event_at=now)
         elif attendance["check_out_at"] is None:
             action = "check_out"
         else:
@@ -2999,9 +3000,11 @@ def _locked_live_attendance_challenge(connection: Any, *, secret_kind: str, secr
     order = read_order_in_connection(connection, found["order_id"], for_update=True)
     if order is None or order.get("status") not in {"PROCESSED", "IN_PROCESS"}:
         raise HTTPException(status_code=409, detail="order is not accepting attendance")
-    return _validate_live_attendance_challenge(
+    challenge = _validate_live_attendance_challenge(
         _read_attendance_challenge(connection, secret_kind=secret_kind, secret_value=secret_value, for_update=True)
     )
+    crew_storage.require_attendance_time(order, challenge["action"], event_at=challenge["created_at"])
+    return challenge
 
 
 def _complete_attendance_event_in_connection(
@@ -3030,6 +3033,7 @@ def _complete_attendance_event_in_connection(
         connection, order_id, worker_account_id, for_update=True
     )
     action = challenge["action"]
+    crew_storage.require_attendance_time(order, action, event_at=event_at)
     if action == "check_in":
         if existing is not None and existing["check_in_at"] is not None:
             raise HTTPException(status_code=409, detail="worker is already checked in")

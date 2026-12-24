@@ -57,6 +57,7 @@ def complete(connection, challenge, confirmer):
         raise HTTPException(409, "Нет участников для подтверждения")
     # Validate the entire immutable snapshot before writing any individual row.
     for row in rows:
+        s.require_attendance_time(order, session["action"], event_at=row["collected_at"])
         if row["worker_account_id"] not in s.assigned(order) or not s.eligible(
                 connection, session["order_id"], row["worker_account_id"], session["action"]):
             raise HTTPException(409, "Состав или отметки изменились. Повторите сбор")
