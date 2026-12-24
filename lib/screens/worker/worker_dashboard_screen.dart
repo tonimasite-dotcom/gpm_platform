@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../main.dart' show gpmApi;
 import '../../services/gpm_api_service.dart';
 import '../../theme/gpm_theme.dart';
+import 'worker_quick_start_guide.dart';
 
 class WorkerDashboardScreen extends StatefulWidget {
   final VoidCallback? onOpenOrders;
@@ -78,6 +79,8 @@ class _WorkerDashboardScreenState extends State<WorkerDashboardScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(14, 16, 14, 32),
             children: [
+              const WorkerQuickStartGuide(),
+              const SizedBox(height: 12),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),

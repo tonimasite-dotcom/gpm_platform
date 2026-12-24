@@ -104,5 +104,7 @@ jobs:
           flutter pub get
           flutter analyze --no-pub
           flutter test --no-pub
+          # Request IDs and rating submission must also work in JavaScript.
+          flutter test --no-pub --platform chrome test/worker_rating_order_ui_test.dart test/worker_rating_v2_test.dart
           flutter build web --release --base-href /
           flutter build web --release --target lib/registration_preview_main.dart --base-href /registration-preview/ --output build/registration-preview
