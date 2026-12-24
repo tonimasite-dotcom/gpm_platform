@@ -109,7 +109,7 @@ class TesterFeedbackTests(unittest.TestCase):
 
     def test_checkout_rounds_each_worker_up_and_waits_for_every_worker(self):
         order = self.active_order(workers=[self.worker, self.other])
-        start = datetime(2026, 10, 13, 9, tzinfo=timezone.utc)
+        start = api.parse_db_datetime(order["scheduled_at"])
         self.attendance_event(order, self.worker, start)
         self.attendance_event(order, self.other, start)
         self.attendance_event(order, self.other, start + timedelta(hours=2, minutes=10))
@@ -124,7 +124,7 @@ class TesterFeedbackTests(unittest.TestCase):
 
     def test_guest_checkout_and_replay_cannot_complete_an_order_twice(self):
         order = self.active_order(owner=self.logist)
-        start = datetime(2026, 10, 13, 9, tzinfo=timezone.utc)
+        start = api.parse_db_datetime(order["scheduled_at"])
         self.attendance_event(order, self.worker, start)
         self.attendance_event(order, self.worker, start + timedelta(hours=4, seconds=1))
         finished = api.get_order(order["id"])
@@ -434,7 +434,7 @@ class TesterFeedbackTests(unittest.TestCase):
             order = self.active_order(owner=self.logist, workers=[self.worker, self.other])
             order.update(source="external", source_system="workstaff", source_instance=api.CRM_SYNC_INSTANCE)
             api.save_order(order)
-            start = datetime(2026, 10, 13, 9, tzinfo=timezone.utc)
+            start = api.parse_db_datetime(order["scheduled_at"])
             self.attendance_event(order, self.worker, start)
             self.attendance_event(order, self.other, start)
             refreshed = api.persist_published_order({**order, "address": "CRM updated address", "price_per_hour": 700}, actor=None)
