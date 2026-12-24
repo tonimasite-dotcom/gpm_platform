@@ -66,6 +66,31 @@ jobs:
           test -s build/pages/flutter_bootstrap.js
           test -s build/pages/main.dart.js
 
+      # Temporary /design/ review. Pin the separate, demo-only source until
+      # review is complete. Production and the regular Pages app use main.
+      - name: Checkout the reviewed UI sample
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 168cd19bc2444b5979387fa76f78bada3acb88eb
+          path: design-preview
+
+      - name: Build and verify the isolated design demo
+        working-directory: design-preview
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'GPM_APP_MODE=demo' > .env
+          flutter pub get
+          flutter build web --release --no-pub --target lib/design_preview.dart \
+            --base-href /gpm_platform/design/ --pwa-strategy=none
+          rsync -r --include='/assets/.env' --exclude='.*' build/web/ ../build/pages/design/
+          cd ../build/pages/design
+          test "$(find . -mindepth 1 -name '.*' -print)" = "./assets/.env"
+          printf '%s\n' 'GPM_APP_MODE=demo' | cmp - assets/.env
+          grep -Fq '<base href="/gpm_platform/design/">' index.html
+          test -s flutter_bootstrap.js
+          test -s main.dart.js
+
       - name: Configure Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
