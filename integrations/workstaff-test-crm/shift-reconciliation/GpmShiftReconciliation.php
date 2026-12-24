@@ -31,7 +31,7 @@ final class GpmShiftReconciliation
         return $codes;
     }
 
-    private static function index(array $rows, array $keys): array
+    private static function index(array $rows, array $keys, bool $allowManual = false): array
     {
         self::check(array_is_list($rows) && count($rows) <= self::LIMIT);
         $byId = $versions = [];
@@ -41,9 +41,14 @@ final class GpmShiftReconciliation
             $rev = $row['revision'];
             self::check(is_string($id) && preg_match('/^[1-9][0-9]{0,19}$/D', $id) && !isset($byId[$id]));
             // A manual TS assignment has no GPM revision and always needs review.
-            if ($rev !== null || count($keys) > 2) {
+            if ($rev !== null || !$allowManual) {
                 self::check(is_string($rev) && preg_match('/^[a-f0-9]{32}$/D', $rev) && !isset($versions[$rev]));
                 $versions[$rev] = true;
+            }
+            foreach (['duration_minutes', 'rounded_hours', 'payable_hours', 'amount_rub'] as $field) {
+                if (isset($row[$field])) {
+                    self::check(is_int($row[$field]) && $row[$field] >= 0);
+                }
             }
             $byId[$id] = $row;
         }
@@ -75,8 +80,9 @@ final class GpmShiftReconciliation
             && in_array($gpm['status'], ['PROCESSED', 'IN_PROCESS', 'DONE_PENDING', 'CONVERTED'], true)
             && in_array($ts['status'], ['open', 'in_progress', 'completed'], true)
             && is_int($gpm['unmatched']) && $gpm['unmatched'] >= 0 && $gpm['unmatched'] <= self::LIMIT);
+        self::check(in_array($gpm['mode'], ['rate', 'shift', null], true));
         $issues = self::issues($gpm['issues']);
-        $local = self::index($ts['rows'], ['crm_worker_id', 'revision']);
+        $local = self::index($ts['rows'], ['crm_worker_id', 'revision'], true);
         $remote = self::index($gpm['rows'], self::ROW);
         if (!$remote || $gpm['unmatched'] || count($remote) !== $gpm['slots']
             || array_keys($local) !== array_keys($remote)) {
@@ -87,6 +93,7 @@ final class GpmShiftReconciliation
         }
         foreach (['rate' => 1000000000, 'planned_hours' => 24, 'min_hours' => 24, 'slots' => 100] as $key => $max) {
             self::check(is_int($ts[$key]) && $ts[$key] > 0 && $ts[$key] <= $max);
+            self::check($gpm[$key] === null || is_int($gpm[$key]));
             if ($ts[$key] !== $gpm[$key]) {
                 $issues[] = $key . '_mismatch';
             }

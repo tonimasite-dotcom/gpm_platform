@@ -7,6 +7,7 @@ from pathlib import Path
 import secrets
 import shutil
 import subprocess
+import tempfile
 import unittest
 from datetime import timedelta
 from unittest.mock import patch
@@ -22,8 +23,11 @@ PHP = shutil.which("php")
 ADAPTER = Path(__file__).parents[1] / "integrations/workstaff-test-crm/shift-reconciliation"
 
 
-def run_php(script, body, *args):
-    result = subprocess.run([PHP, str(ADAPTER / script), *args], input=json.dumps(body), timeout=10,
+def run_php(script, body, *args, facts=None):
+    data = json.dumps(body)
+    if facts is not None:
+        data += "\n" + json.dumps(facts)
+    result = subprocess.run([PHP, str(ADAPTER / script), *args], input=data, timeout=10,
                             capture_output=True, text=True, check=True)
     if result.stderr:
         raise AssertionError(result.stderr[:500])
@@ -144,7 +148,11 @@ class ShiftReconciliation(unittest.TestCase):
         leader, member = self.report()["rows"]
         self.assertIn("attendance_review", member["issues"])
         self.assertNotIn("attendance_review", leader["issues"])
-        self.save(status="CONVERTED")
+        with self.assertRaises(HTTPException) as blocked:
+            self.save(status="CONVERTED")
+        self.assertEqual(blocked.exception.status_code, 409)
+        # Compare a legacy shift, from before the crew completion guard.
+        self.save(status="CONVERTED", attendance_policy=None)
         for row in self.report()["rows"]:
             self.assertIn("rating_missing", row["issues"])
             self.assertIsNone(row["amount_rub"])
@@ -164,7 +172,7 @@ class ShiftReconciliation(unittest.TestCase):
         with self.assertRaises(HTTPException):
             shift.snapshot("other", self.sender)
         for key, value in (("moderation_parent_id", "copy"), ("publication_review_hold", True),
-                           ("source", "manual"), ("status", "NEW"), ("external_order_id", "other")):
+                           ("source", "manual"), ("status", "NEW"), ("id", "other")):
             old = api.get_order(self.oid).get(key)
             self.save(**{key: value})
             with self.assertRaises(HTTPException):
@@ -185,6 +193,10 @@ class ShiftReconciliation(unittest.TestCase):
         self.assertEqual(bad.exception.status_code, 401)
         self.assertEqual(asyncio.run(route(self.oid, req, resp, os.environ["GPM_APP_API_TOKEN"])), self.report())
         self.assertEqual(resp.headers["cache-control"], "no-store")
+        self.save(external_order_id="other")
+        with self.assertRaises(HTTPException) as ambiguous:
+            self.report()
+        self.assertEqual(ambiguous.exception.status_code, 409)
 
 
 @unittest.skipUnless(os.getenv("GPM_TEST_POSTGRES_URL"), "isolated PostgreSQL CI only")
@@ -243,12 +255,32 @@ class ShiftContract(unittest.TestCase):
                 self.assertEqual(result["result"], "review")
                 self.assertIsNone(result["compared_total_rub"])
 
+    def test_manual_command_and_ts_transport(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "app/gpm-app-sync/7.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(dict(order_id=7, order_number=self.ts["order_id"])))
+            for case, code, calls in (("ready", 0, 1), ("disabled", 1, 0), ("scope", 1, 0),
+                                      ("offline", 1, 1), ("changed", 1, 1), ("mismatch", 2, 1)):
+                with self.subTest(case=case):
+                    facts = copy.deepcopy(self.facts)
+                    if case == "mismatch":
+                        facts["rows"][0]["amount_rub"] += 1
+                    result = run_php("test_command.php", dict(case=case, gpm=self.gpm), temp, facts=facts)
+                    self.assertEqual((result["code"], result["calls"]), (code, calls))
+                    if case == "ready":
+                        self.assertEqual(result["result"]["compared_total_rub"], 5400)
+                    elif code == 1:
+                        self.assertEqual(result["result"], "blocked")
+
     def test_validation_fails_closed(self):
         for source, key, value in [
             ("facts", "order_id", "OTHER"), ("gpm", "sender_crm_id", "2"),
             ("gpm", "source_instance", "https://invalid.example"), ("gpm", "protocol", "obsolete"),
             ("gpm", "rows", self.gpm["rows"] * 2), ("ts", "rows", self.ts["rows"] * 2),
             ("facts", "rows", self.facts["rows"] * 2), ("facts", "phone", "unexpected"),
+            ("gpm", "rate", "600"), ("gpm", "mode", []),
+            ("facts", "rows", [dict(self.facts["rows"][0], amount_rub="2400")]),
         ]:
             docs = copy.deepcopy(dict(ts=self.ts, gpm=self.gpm, facts=self.facts))
             docs[source][key] = value

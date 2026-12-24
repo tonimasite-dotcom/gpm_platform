@@ -132,8 +132,19 @@ def snapshot(order_id, payload):
         raise HTTPException(403, "Сверка доступна только для TS")
     s.require_enabled()
     with feed._read_only() as connection:
-        order = api.read_order_in_connection(connection, order_id)
-        if not order or order.get("id") != order_id or api.crm_sync_snapshot(order)["order_id"] != order_id:
+        # A legacy row can have the same display ID under a different external key.
+        # Never choose the first of two matches for a financial comparison.
+        display_id = "json_extract(data, '$.id')" if api._is_sqlite_connection(connection) else "data->>'id'"
+        matches = s.query(connection, f"""
+            SELECT order_id, data FROM {api.TABLE_NAME}
+            WHERE order_id=? OR {display_id}=? LIMIT 2
+        """, (order_id, order_id))
+        if len(matches) > 1:
+            raise HTTPException(409, "Неоднозначный номер заявки TS")
+        if not matches or matches[0]["order_id"] != order_id:
+            raise HTTPException(404, "Не найдена исходная заявка TS")
+        order = s.decode(matches[0]["data"])
+        if order.get("id") != order_id or api.crm_sync_snapshot(order)["order_id"] != order_id:
             raise HTTPException(404, "Не найдена исходная заявка TS")
         try:
             sender = api.crm_logist_ids.resolve(connection, payload["sender_crm_id"])
