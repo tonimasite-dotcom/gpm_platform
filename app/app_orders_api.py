@@ -2441,6 +2441,9 @@ def merge_existing_workflow_state(
         raise HTTPException(status_code=409, detail="CRM source instance mismatch")
 
     merged = dict(incoming)
+    for field in ("_decline_history", "_crm_lifecycle", "_alert_events", "_sync_incident"):
+        if field in existing:
+            merged[field] = existing[field]
     for field in WORKFLOW_FIELDS:
         if field in existing:
             merged[field] = existing[field]
@@ -2494,9 +2497,15 @@ def public_order_worker(worker: dict[str, Any]) -> dict[str, Any]:
     return visible
 
 
-def order_for_user(order: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
+def shared_order(order):
+    # Private operations data must never reach the CRM export or other workers.
+    return {key: value for key, value in order.items()
+            if key not in {"_decline_history", "_crm_lifecycle", "_alert_events", "_sync_incident"}}
+
+
+def order_for_user(order: dict[str, Any], user: dict[str, Any], *, staff=False) -> dict[str, Any]:
     role = str(user.get("role") or "")
-    visible = dict(order)
+    visible = shared_order(order)
     visible.pop("source_payload", None)
     visible.pop(order_changes.STATE, None)
     visible.pop("terms_changed_at", None)
@@ -2515,6 +2524,11 @@ def order_for_user(order: dict[str, Any], user: dict[str, Any]) -> dict[str, Any
     visible["assigned_count"] = len(assigned)
     if role in {"client", "logist"}:
         visible["applications"] = [order_application_view(application) for application in applications]
+        if staff and role == "logist":
+            for item in visible["applications"]:
+                entry = order.get("_decline_history", {}).get(str(item.get("id")))
+                if entry and item.get("worker_id") == entry["worker_id"]:
+                    item["decline_note"] = entry["reason"]
         if "assigned_workers" in visible:
             visible["assigned_workers"] = [
                 public_order_worker(worker) for worker in order.get("assigned_workers") or []
@@ -2612,7 +2626,26 @@ def orders_for_user(
                 in {"PROCESSED", "IN_PROCESS", "DONE_PENDING", "CONVERTED"}
             )
         ]
-    return [order_for_user(order, user) for order in orders]
+    staff = role == "logist" and (profile or {}).get("is_gpm_company_logist") is True
+    return [order_for_user(order, user, staff=staff) for order in orders]
+
+
+def worker_decline_history(worker_id, user):
+    profile = get_account_profile(user)
+    if user.get("role") != "logist" or profile.get("is_gpm_company_logist") is not True:
+        return []
+    admin = logist_admin.is_admin_actor(user, profile)
+    entries = []
+    for order in list_orders():
+        if order.get("moderation_parent_id") or not order.get("_decline_history"):
+            continue
+        if not admin and not logist_owns_order(order, user, profile=profile):
+            continue
+        for item in order["_decline_history"].values():
+            if item["worker_id"] == worker_id:
+                entries.append({"order_id": order["id"], "reason": item["reason"],
+                                "decided_at": item["decided_at"], "minutes_left": item["minutes_left"]})
+    return sorted(entries, key=lambda row: row["decided_at"], reverse=True)[:50]
 
 
 def enrich_order_worker_profiles(
@@ -4171,6 +4204,18 @@ def attendance_already_started(connection, order):
     )
 
 
+def cancellation_needs_review(connection, order):
+    if (order.get("status") in {"DONE_PENDING", "CONVERTED"}
+            or attendance_already_started(connection, order)
+            or any(order.get(key) for key in ("paid_at", "completed_at", "client_paid",
+                                               "accruals", "payouts", "worker_payments"))):
+        return True
+    return bool(crew_storage.one(connection, f"""
+        SELECT 1 FROM {crew_storage.MEMBERS} WHERE order_id=?
+        AND status IN ('collected', 'awaiting_confirmation', 'pending_review', 'confirmed') LIMIT 1
+        """, (str(order["id"]),)))
+
+
 def register_worker_terms_edit(connection, order, patch) -> bool:
     previous = order_changes.altered_terms(order, patch)
     if not previous or order.get("status") == "NEW":
@@ -4257,7 +4302,15 @@ def patch_order_atomically(
         current_status = str(order.get("status") or "").upper()
         target_status = str(normalized_patch.get("status") or "").upper()
         if target_status == "JUNK" and current_status != "JUNK":
-            cancelled_workers = crew_storage.assigned(order)
+            # NEW -> JUNK is a publication decision, never a CRM cancellation.
+            if current_status != "NEW":
+                if (order.get("source_instance") == CRM_SYNC_INSTANCE or
+                        (actor_profile and actor_profile.get("is_gpm_company_logist")
+                         and not logist_admin.is_admin_actor(actor, actor_profile))):
+                    raise HTTPException(403, "Заявку компании можно отменить только в CRM")
+                if cancellation_needs_review(connection, order):
+                    raise HTTPException(409, "Есть отметки или начисления. Требуется ручное согласование")
+                cancelled_workers = crew_storage.assigned(order)
         if actor is not None and not integration and current_status == "NEW" and target_status == "PROCESSED":
             logist_admin.require_action(connection, actor, "can_publish_orders")
         if (
@@ -5545,7 +5598,7 @@ def decide_worker_terms_atomically(order_id, user, revision, accepted, backgroun
     return order_for_user(order, user)
 
 
-def decide_worker_assignment_atomically(order_id, user, revision, accepted, background_tasks=None):
+def decide_worker_assignment_atomically(order_id, user, revision, accepted, background_tasks=None, *, reason=None):
     require_role(user, "worker")
     account_id = str(user.get("sub") or "")
     decision = "CONFIRMED" if accepted else "DECLINED"
@@ -5567,12 +5620,19 @@ def decide_worker_assignment_atomically(order_id, user, revision, accepted, back
             return None
         if not is_assigned or assignment_confirmation.pending(order, account_id) is None:
             raise HTTPException(409, "Назначение уже не ждет ответа")
-        if accepted:
-            order_changes.require_review(order, account_id)
-        else:
+        order_changes.require_review(order, account_id)
+        if not accepted:
             if _read_attendance_in_connection(connection, str(order["id"]), account_id):
                 raise HTTPException(409, "По заявке уже есть отметка. Обратитесь к логисту")
+            if reason is not None:
+                reason = clean_decline_reason(reason)
             withdraw_worker_from_order(connection, order, account_id, reason="assignment_declined")
+            start = crew_storage.scheduled_start(order)
+            at = parse_db_datetime(application["decided_at"])
+            order.setdefault("_decline_history", {})[str(application["id"])] = {
+                "worker_id": account_id, "reason": reason or "", "decided_at": application["decided_at"],
+                "minutes_left": int((start - at).total_seconds() // 60) if start else None,
+            }
             order_changes.clear(order, account_id)
         confirmation["status"] = decision
         write_order_in_connection(connection, order)
@@ -6744,6 +6804,7 @@ async def get_worker_profile_for_staff(
     summary = await asyncio.to_thread(worker_summary, worker_id)
     if summary is None:
         raise HTTPException(status_code=404, detail="worker not found")
+    summary["declines"] = await asyncio.to_thread(worker_decline_history, worker_id, user)
     return {"profile": summary}
 
 
@@ -7155,6 +7216,13 @@ async def complete_my_guest_attendance(
     return {"success": True, "attendance": attendance}
 
 
+def clean_decline_reason(value):
+    if (not isinstance(value, str) or not value.strip() or len(value) > 500
+            or any(ord(char) < 32 and char not in "\r\n\t" for char in value)):
+        raise HTTPException(422, "Напишите причину отказа, до 500 символов")
+    return " ".join(value.split())
+
+
 @app.post("/app-api/me/order-assignment/{order_id:path}")
 async def decide_my_order_assignment(
     order_id: str,
@@ -7163,13 +7231,15 @@ async def decide_my_order_assignment(
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     user = await authenticated_user(authorization)
-    payload = await bounded_json_payload(request, max_bytes=1024)
+    payload = await bounded_json_payload(request, max_bytes=8192)
     revision = payload.get("revision")
     accepted = payload.get("accepted")
-    if set(payload) != {"revision", "accepted"} or not isinstance(revision, str) or not isinstance(accepted, bool):
+    reason = clean_decline_reason(payload.get("reason")) if accepted is False else None
+    expected = {"revision", "accepted"} if accepted else {"revision", "accepted", "reason"}
+    if set(payload) != expected or not isinstance(revision, str) or not isinstance(accepted, bool):
         raise HTTPException(422, "Укажите версию назначения и решение")
     order = await asyncio.to_thread(
-        decide_worker_assignment_atomically, order_id, user, revision, accepted, background_tasks,
+        decide_worker_assignment_atomically, order_id, user, revision, accepted, background_tasks, reason=reason,
     )
     return {"success": True, "order": order}
 
@@ -7306,7 +7376,7 @@ async def publish_order_payload(
         strict_crm_owner=strict_crm_owner,
     )
 
-    response_order = order_for_user(order, actor) if actor else order
+    response_order = order_for_user(order, actor) if actor else shared_order(order)
     return {
         "success": True,
         "order_number": order["external_order_id"],
@@ -7319,7 +7389,7 @@ async def get_orders(
     x_gpm_app_token: str | None = Header(default=None),
 ) -> dict[str, list[dict[str, Any]]]:
     check_token(x_gpm_app_token)
-    return {"orders": await asyncio.to_thread(list_orders)}
+    return {"orders": [shared_order(item) for item in await asyncio.to_thread(list_orders)]}
 
 
 @app.get("/app-api/integration/order-sync/{order_id:path}")
@@ -7396,7 +7466,7 @@ async def update_order_payload(
     )
     return {
         "success": True,
-        "order": order_for_user(order, actor) if actor else order,
+        "order": order_for_user(order, actor) if actor else shared_order(order),
     }
 
 

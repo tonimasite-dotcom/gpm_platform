@@ -143,6 +143,28 @@ class LogistAdminTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(sorted(pool.map(submit, ("CONCURRENT-1", "CONCURRENT-2"))), [200, 409])
 
+    def test_company_reviews_publication_but_cannot_cancel_active_ts_order(self):
+        order = self.incoming("TS-CANCEL")
+        api.persist_published_order(order, actor=None, strict_crm_owner=True)
+        api.patch_order_atomically(order["id"], {"status": "PROCESSED"}, actor=self.staff, integration=False)
+        for actor in (self.staff, self.logist, None):
+            with self.assertRaises(HTTPException) as denied:
+                api.patch_order_atomically(order["id"], {"status": "JUNK"}, actor=actor, integration=actor is None)
+            self.assertEqual(denied.exception.status_code, 403)
+        self.assertEqual(api.get_order(order["id"])["status"], "PROCESSED")
+        second = self.incoming("TS-REJECT")
+        api.persist_published_order(second, actor=None, strict_crm_owner=True)
+        api.patch_order_atomically(second["id"], {"status": "JUNK"}, actor=self.staff, integration=False)
+        self.assertEqual(api.get_order(second["id"])["status"], "JUNK")
+
+    def test_no_cancellation_after_work_or_payment(self):
+        order = self.active_order(owner=self.external)
+        for data in ({"paid_at": "test"}, {"worker_hours": {"test": 1}}):
+            api.save_order({**order, **data})
+            with self.assertRaises(HTTPException) as denied:
+                api.patch_order_atomically(order["id"], {"status": "JUNK"}, actor=self.external, integration=False)
+            self.assertEqual(denied.exception.status_code, 409)
+
     def test_limit_serialized_in_sqlite(self):
         self.assert_limit_serialized()
 

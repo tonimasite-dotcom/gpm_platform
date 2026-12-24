@@ -674,6 +674,11 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
   bool _isUpdating = false;
   bool _companyWorkerAccess = false;
   bool _canEditOrder = false;
+  bool _admin = false;
+
+  bool get _publication => order['status'] == 'NEW';
+  bool get _crmOrder => order['source_instance'] == 'https://ts.workstaffcrm.ru';
+  bool get _canCancel => _publication || (!_crmOrder && (_canEditOrder || _admin));
   Timer? _assignmentPoll;
 
   @override
@@ -716,10 +721,12 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
 
   Future<void> _loadWorkerAccess() async {
     try {
-      final allowed = await gpmApi.isCompanyLogist();
+      final profile = gpmApi.isApiMode ? await gpmApi.getMyProfile() : <String, dynamic>{};
+      final allowed = profile['is_gpm_company_logist'] == true;
       if (mounted) {
         setState(() {
           _companyWorkerAccess = allowed;
+          _admin = allowed && profile['is_gpm_admin'] == true;
           _canEditOrder = !allowed;
         });
       }
@@ -841,15 +848,18 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
   }
 
   Future<void> _cancelOrder() async {
+    if (!_canCancel) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(order['moderation_parent_id'] != null
             ? 'Отклонить новую версию?'
-            : 'Отменить заявку?'),
+            : _publication ? 'Отклонить публикацию?' : 'Отменить заявку?'),
         content: Text(order['moderation_parent_id'] != null
             ? 'Опубликованная версия останется доступна исполнителям.'
-            : 'Исполнители потеряют доступ к отметкам прихода и ухода. Начисление по отмененной заявке не создается.'),
+            : _publication
+                ? (_crmOrder ? 'Исходная заявка в CRM сохранится.' : 'Заявка не будет опубликована.')
+                : 'Исполнители получат уведомление об отмене, если подписаны на него.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -857,7 +867,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Отменить заявку'),
+            child: Text(_publication ? 'Отклонить' : 'Отменить заявку'),
           ),
         ],
       ),
@@ -871,7 +881,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
       return {'success': success};
     }, order['moderation_parent_id'] != null
         ? 'Новая версия отклонена, опубликованная сохранена'
-        : 'Заявка отменена');
+        : _publication ? 'Публикация отклонена' : 'Заявка отменена');
   }
 
   Future<void> _finishOrder() async {
@@ -1113,18 +1123,21 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
                 ),
                 const SizedBox(height: 8),
               ] else if (_companyWorkerAccess) ...[
-                const Text('Условия заявки редактируются в CRM.'),
+                Text(_crmOrder && !_publication
+                    ? 'Изменить или отменить заявку можно только в CRM.'
+                    : 'Условия заявки редактируются в CRM.'),
                 const SizedBox(height: 8),
               ],
-              OutlinedButton(
-                onPressed: _isUpdating ? null : _cancelOrder,
-                child: GpmButtonContent(
-                  icon: const Icon(Icons.cancel_outlined),
-                  label: Text(order['moderation_parent_id'] != null
-                      ? 'Отклонить новую версию'
-                      : 'Отменить заявку'),
+              if (_canCancel)
+                OutlinedButton(
+                  onPressed: _isUpdating ? null : _cancelOrder,
+                  child: GpmButtonContent(
+                    icon: const Icon(Icons.cancel_outlined),
+                    label: Text(order['moderation_parent_id'] != null
+                        ? 'Отклонить новую версию'
+                        : _publication ? 'Отклонить публикацию' : 'Отменить заявку'),
+                  ),
                 ),
-              ),
             ],
             if (order['status'] == 'PROCESSED' &&
                 (order['assigned_worker_ids'] as List?)?.isNotEmpty ==
@@ -1426,6 +1439,10 @@ class _ApplicationCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
+            if (onProfile != null && (application['decline_note'] ?? '').toString().isNotEmpty) ...[
+              Text('Причина отказа — ${application['decline_note']}'),
+              const SizedBox(height: 8),
+            ],
             if (showStaffDetails) ...[
               Wrap(
                 spacing: 6,

@@ -129,7 +129,7 @@ def require_open(order, *, allow_blocked=False):
 CHECK_IN_LEAD = timedelta(minutes=15)
 
 
-def _check_in_opens_at(order):
+def scheduled_start(order):
     # GPM sends offsets. Older CRM timestamps may use the order's local zone.
     raw = str(order.get("scheduled_at") or "").strip()
     if len(raw) < 16 or raw[10] not in ("T", " "):
@@ -139,9 +139,14 @@ def _check_in_opens_at(order):
         if start.tzinfo is None:
             zone = ZoneInfo(str(order.get("timezone") or "Europe/Moscow"))
             start = start.replace(tzinfo=zone)
-        return start.astimezone(timezone.utc) - CHECK_IN_LEAD
+        return start.astimezone(timezone.utc)
     except (ValueError, OverflowError, ZoneInfoNotFoundError):
         return None
+
+
+def _check_in_opens_at(order):
+    start = scheduled_start(order)
+    return start - CHECK_IN_LEAD if start else None
 
 
 def check_in_window(order):

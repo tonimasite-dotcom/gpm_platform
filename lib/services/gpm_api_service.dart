@@ -1725,11 +1725,16 @@ class GpmApiService {
     required String orderId,
     required String revision,
     required bool accepted,
+    String? reason,
   }) {
     return _authenticatedJsonRequest(
       '/app-api/me/order-assignment/${Uri.encodeComponent(orderId)}',
       method: 'POST',
-      body: {'revision': revision, 'accepted': accepted},
+      body: {
+        'revision': revision,
+        'accepted': accepted,
+        if (!accepted) 'reason': reason?.trim(),
+      },
     );
   }
 
