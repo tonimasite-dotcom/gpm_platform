@@ -15,6 +15,10 @@ class GpmColors {
   // Helmet fill sampled from the bundled GPM logo.
   static const helmetYellow = Color(0xFFFFCC00);
   static const yellow = helmetYellow;
+  static const honey = Color(0xFFFFF7E5);
+  static const honeyLine = Color(0xFFF4DEAF);
+  static const gift = Color(0xFFFFE6B3);
+  static const mint = Color(0xFFE0F4EF);
   static const yellowSoft = Color(0xFFFFF3C2);
   static const yellowLine = Color(0xFFE8C75A);
   static const yellowInk = Color(0xFF705000);

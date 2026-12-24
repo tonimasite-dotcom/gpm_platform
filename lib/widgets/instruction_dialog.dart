@@ -32,16 +32,18 @@ class InstructionDialog extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: GpmColors.yellowSoft,
+              color: GpmColors.businessSoft,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: GpmColors.yellowLine),
+              border: Border.all(color: GpmColors.mint),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Главное',
-                  style: Theme.of(context).textTheme.titleMedium,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: GpmColors.business,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Text(preview, style: paragraphStyle),

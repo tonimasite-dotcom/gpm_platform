@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../theme/gpm_theme.dart';
+import 'worker_order_shortcut.dart';
 
 const _referralTitle = 'Приведи друга - получи бонус от 3500 до 5000 рублей!';
 
@@ -74,137 +75,19 @@ class WorkerReferralPromoCard extends StatelessWidget {
   const WorkerReferralPromoCard({required this.onTap, super.key});
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: double.infinity,
-    child: Material(
-      color: Colors.transparent,
-      child: Ink(
-        decoration: BoxDecoration(
-          color: GpmColors.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: GpmColors.brandRed, width: 2),
-        ),
-        child: InkWell(
-          key: const Key('worker_referral_promo_card'),
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(18),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 680;
-              final stacked = MediaQuery.textScalerOf(context).scale(14) > 19;
-              final showGift = wide || constraints.maxWidth >= 350 || stacked;
-              final gift = Container(
-                width: wide ? 52 : 42,
-                height: wide ? 52 : 42,
-                decoration: BoxDecoration(
-                  color: GpmColors.redAction,
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x18DC2626),
-                      blurRadius: 8,
-                      offset: Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  clipBehavior: Clip.none,
-                  children: [
-                    Icon(
-                      Icons.card_giftcard,
-                      color: Colors.white,
-                      size: wide ? 27 : 24,
-                    ),
-                    const Positioned(
-                      top: -3,
-                      right: -4,
-                      child: Icon(
-                        Icons.auto_awesome,
-                        size: 15,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-              final heading = Text(
-                'Акция «Приведи друга»',
-                style: TextStyle(
-                  color: GpmColors.black,
-                  fontWeight: FontWeight.w800,
-                  fontSize: wide ? 18 : 14,
-                  height: 1.3,
-                ),
-              );
-              final cta = Container(
-                key: const Key('worker_referral_promo_cta'),
-                padding: EdgeInsets.symmetric(
-                  horizontal: wide ? 22 : 14,
-                  vertical: 11,
-                ),
-                decoration: BoxDecoration(
-                  color: GpmColors.redAction,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  wide || stacked ? 'Пригласить друга' : 'Пригласить',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              );
-              final main = Row(
-                children: [
-                  if (showGift) ...[gift, const SizedBox(width: 12)],
-                  Expanded(child: heading),
-                  if (wide) ...[
-                    const SizedBox(width: 20),
-                    const Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          'до 5 000 ₽',
-                          style: TextStyle(
-                            color: GpmColors.black,
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                            height: 1.15,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'за приглашенного друга',
-                          style: TextStyle(
-                            color: GpmColors.muted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(width: 28),
-                  ],
-                  if (!stacked) ...[const SizedBox(width: 12), cta],
-                ],
-              );
-              return Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: wide ? 20 : 14,
-                  vertical: wide ? 16 : 12,
-                ),
-                child: stacked
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [main, const SizedBox(height: 12), cta],
-                      )
-                    : main,
-              );
-            },
-          ),
-        ),
+  Widget build(BuildContext context) => WorkerOrderShortcut(
+    tapKey: const Key('worker_referral_promo_card'),
+    icon: Icons.card_giftcard,
+    title: 'Приведи друга',
+    onTap: onTap,
+    reward: const Text(
+      'до 5 000 ₽',
+      key: Key('worker_referral_promo_cta'),
+      style: TextStyle(
+        color: GpmColors.redInk,
+        fontWeight: FontWeight.w800,
+        fontSize: 14,
+        height: 1.2,
       ),
     ),
   );
@@ -219,7 +102,7 @@ class _ReferralDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -227,13 +110,9 @@ class _ReferralDetails extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [GpmColors.yellowSoft, Color(0xFFFFE59A)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+              color: GpmColors.honey,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: GpmColors.yellowLine),
+              border: Border.all(color: GpmColors.honeyLine),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -373,9 +252,9 @@ class _DetailRewardRow extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 56),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFFAE9),
+        color: GpmColors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: GpmColors.yellowLine),
+        border: Border.all(color: GpmColors.honeyLine),
       ),
       child: stacked
           ? Column(children: [description, const SizedBox(height: 8), reward])
@@ -410,8 +289,8 @@ class _TelegramContactButton extends StatelessWidget {
           foregroundColor: GpmColors.graphite,
           backgroundColor: const Color(0xFFF4FAFF),
           side: const BorderSide(color: Color(0xFFCEE6F7)),
-          minimumSize: const Size(48, 72),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          minimumSize: const Size(48, 56),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
