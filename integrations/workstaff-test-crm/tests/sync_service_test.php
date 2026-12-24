@@ -10,6 +10,7 @@ namespace {
     function env($name, $default = null) {
         return ['GPM_APP_API_URL' => 'https://app-api.gpmbot.ru', 'GPM_APP_API_TOKEN' => 'synthetic-token',
             'GPM_APP_ORDER_SYNC_ENABLED' => $GLOBALS['sync_enabled'],
+            'GPM_TS_ORDER_LIFECYCLE_ENABLED' => $GLOBALS['lifecycle'] ?? false,
             'GPM_APP_CREW_LEADER_SYNC_ENABLED' => $GLOBALS['crew_leader_enabled'] ?? false][$name] ?? $default;
     }
     function storage_path($suffix) { return $GLOBALS['fixture_dir'] . '/' . $suffix; }
@@ -25,7 +26,19 @@ namespace Carbon {
     }
 }
 namespace App\Models {
+    class User {
+        public $active = true;
+        public $gpm_app_crm_id = '1';
+        public function hasAnyRole($roles) { return true; }
+        public static function find($id) {
+            if (!$id) return null;
+            $user = new self;
+            $user->gpm_app_crm_id = (string) $id;
+            return $user;
+        }
+    }
     class Order {
+        public $logist_id = 1;
         public const STATUS_JOB = 2, STATUS_COMPLETED = 3, STATUS_RETURNED = 4, STATUS_DELETE = 5;
         public static $rows = [];
         public $id = 1, $order_number = '033/25', $status_id = 2, $city = 'Test city';
@@ -93,7 +106,34 @@ namespace Illuminate\Support\Facades {
         public function withHeaders($headers) { \check($headers['X-GPM-App-Token'] === 'synthetic-token', 'Integration token required'); return $this; }
         public function get($url) {
             Http::$calls[] = ['GET', $url];
+            if (strpos($url, '/crm-logists/') !== false) {
+                $code = basename($url);
+                return new FakeResponse(200, ['account_id' => 'user-' . $code, 'crm_logist_id' => $code]);
+            }
             return new FakeResponse(Http::$getStatus, Http::snapshot());
+        }
+        public function post($url, $body) {
+            Http::$calls[] = ['POST', $url, $body];
+            \check(strpos($url, '/order-lifecycle/033%2F25') !== false, 'Wrong lifecycle URL');
+            $life = &Http::$app['lifecycle'];
+            if ($body['version'] !== $life['version']) return new FakeResponse(409, []);
+            $life['version'] = hash('sha256', $life['version']);
+            $action = $body['action'];
+            if ($action === 'owner') {
+                Http::$app['logist_account_id'] = 'user-' . $body['new_crm_id'];
+            } elseif (in_array($action, ['owner_missing', 'sync_error', 'sync_ok'], true)) {
+                $life['incident'] = $action === 'sync_ok' ? null : $action;
+            } else {
+                $life['state'] = $action === 'resume' ? 'open'
+                    : (!$body['clear'] ? 'review' : ($action === 'prepare' ? 'pending' : 'cancelled'));
+                $life['event'] = $body['event'];
+                if ($life['state'] === 'cancelled') Http::$app['status'] = 'JUNK';
+            }
+            if (!empty($GLOBALS['lost_reply'])) {
+                $GLOBALS['lost_reply'] = false;
+                throw new \RuntimeException('Lost reply after commit');
+            }
+            return new FakeResponse(200, $life);
         }
         public function patch($url, $body) {
             Http::$calls[] = ['PATCH', $url, $body];
@@ -117,6 +157,7 @@ namespace App\Services\Order {
 namespace {
     require __DIR__ . '/../app/Services/Order/GpmOrderSyncPlan.php';
     require __DIR__ . '/../app/Services/Order/GpmAppOrderSync.php';
+    require __DIR__ . '/../app/Services/Order/GpmOrderLifecycle.php';
     use App\Models\Order;
     use App\Services\Order\GpmAppOrderSync;
     use Illuminate\Support\Facades\DB;
@@ -135,6 +176,19 @@ namespace {
         Http::$app = ['protocol' => GpmAppOrderSync::PROTOCOL, 'source_instance' => GpmAppOrderSync::INSTANCE,
             'order_id' => $order->order_number, 'status' => 'IN_PROCESS', 'fields' => $fields];
         $sync->rememberPublication($order, '+79990000000', array_merge($fields, ['source_instance' => GpmAppOrderSync::INSTANCE]), $fields);
+        return $order;
+    }
+    function lifecycleFixture($sync) {
+        $GLOBALS['lifecycle'] = true;
+        $order = fixture($sync);
+        $order->status_id = 1;
+        $order->save();
+        Http::$app['logist_account_id'] = 'user-1';
+        Http::$app['status'] = 'PROCESSED';
+        Http::$app['lifecycle'] = [
+            'protocol' => 'gpm-ts-lifecycle-v1', 'state' => 'open', 'version' => str_repeat('a', 64),
+            'source_instance' => GpmAppOrderSync::INSTANCE, 'order_id' => $order->order_number,
+        ];
         return $order;
     }
     try {
@@ -257,7 +311,62 @@ namespace {
         check($sync->syncOrder($order), 'Leader handoff works during publication hold');
         check(\App\Services\Order\GpmCrewLeaderSync::$calls === 1, 'Handoff runs once inside existing order lock');
         $GLOBALS['crew_leader_enabled'] = false;
-        echo "GPM sync service: background, staging, hold and progress checks passed\n";
+        $event = str_repeat('b', 32);
+        $order = lifecycleFixture($sync);
+        check($sync->syncOrder($order), 'Pin first owner');
+        Order::$rows[1]->logist_id = 2;
+        check($sync->syncOrder($order) && Http::$app['logist_account_id'] === 'user-2', 'Transfer verified TS owner');
+        Http::$calls = [];
+        check($sync->syncOrder($order) && !in_array('POST', array_column(Http::$calls, 0), true), 'No repeated transfer');
+        Order::$rows[1]->logist_id = null;
+        check(!$sync->syncOrder($order) && Http::$app['lifecycle']['incident'] === 'owner_missing', 'Alert on missing owner');
+
+        $order = lifecycleFixture($sync);
+        Http::$app['logist_account_id'] = 'unknown';
+        check(!$sync->syncOrder($order) && Http::$app['logist_account_id'] === 'unknown', 'No historical account adoption');
+        check(Http::$app['lifecycle']['incident'] === 'sync_error', 'Report ownership conflict');
+
+        $order = lifecycleFixture($sync);
+        Order::$rows[1]->workers_cost = 650;
+        Http::$app['fields']['price_per_hour'] = 999;
+        check($sync->syncOrder($order) && Http::$app['fields']['price_per_hour'] === 650, 'Authoritative TS edit');
+        Http::$app['fields']['price_per_hour'] = 450;
+        check(!$sync->syncOrder($order) && Order::$rows[1]->workers_cost === 650, 'Never overwrite TS from GPM drift');
+
+        foreach ([Order::STATUS_DELETE, Order::STATUS_RETURNED, Order::STATUS_COMPLETED] as $status) {
+            $order = lifecycleFixture($sync);
+            Order::$rows[1]->status_id = $status;
+            check($sync->syncOrder($order) && !Http::$calls, 'A closed status alone cannot cancel a shift');
+        }
+        $order = lifecycleFixture($sync);
+        Http::$getStatus = 503;
+        try { $sync->cancellation($order, $event, 'prepare', true); } catch (\RuntimeException $ignored) {}
+        check(Http::$app['lifecycle']['state'] === 'open', 'Failure before GPM received intent');
+        Http::$getStatus = 200;
+        check($sync->syncOrder($order) && Http::$app['lifecycle']['state'] === 'pending', 'Pending intent replayed');
+        check($sync->cancellation($order, $event, 'prepare', true) === 'pending', 'Repeat preparation');
+        $GLOBALS['lost_reply'] = true;
+        try { $sync->cancellation($order, $event, 'confirm', true); } catch (\RuntimeException $ignored) {}
+        check(Http::$app['status'] === 'JUNK', 'Final cancellation reached GPM');
+        Http::$calls = [];
+        check($sync->syncOrder($order) && array_column(Http::$calls, 0) === ['GET'], 'Read back receipt after lost reply');
+        check($sync->cancellation($order, $event, 'confirm', true) === 'cancelled', 'Confirmation idempotent');
+
+        $order = lifecycleFixture($sync);
+        check($sync->cancellation($order, $event, 'prepare') === 'review', 'Unknown work or pay requires review');
+        $blocked = false;
+        try { $sync->cancellation($order, $event, 'confirm', true); } catch (\RuntimeException $e) { $blocked = true; }
+        check($blocked && Http::$app['status'] === 'PROCESSED', 'Cannot bypass manual review');
+        check($sync->cancellation($order, $event, 'resume') === 'open', 'Explicitly resume recruitment');
+        Order::$rows[1]->status_id = Order::STATUS_JOB;
+        check($sync->cancellation($order, str_repeat('c', 32), 'prepare', true) === 'review', 'Active TS work protected');
+
+        $GLOBALS['crm_url'] = 'https://unrelated.invalid';
+        Http::$calls = [];
+        $blocked = false;
+        try { $sync->cancellation($order, $event, 'prepare', true); } catch (\RuntimeException $e) { $blocked = true; }
+        check($blocked && !Http::$calls, 'Reject non-TS scope before posting');
+        echo "GPM sync service: lifecycle, routing, retries, conflict handling and legacy checks passed\n";
     } finally {
         // Only files created by this test, inside its unique fixture directory.
         foreach (glob(storage_path('app/gpm-app-sync/*')) ?: [] as $path) { unlink($path); }

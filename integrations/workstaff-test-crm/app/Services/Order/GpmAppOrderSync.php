@@ -21,6 +21,90 @@ class GpmAppOrderSync
             && filter_var(env('GPM_APP_ORDER_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN);
     }
 
+    private function lifecycleEnabled(): bool
+    {
+        return $this->enabled() && filter_var(env('GPM_TS_ORDER_LIFECYCLE_ENABLED', false), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /** Called only by the explicit TS cancellation operation. Never pass a browser-supplied clearance. */
+    public function cancellation(Order $order, string $event, string $action, bool $clear = false): string
+    {
+        if (!$this->lifecycleEnabled() || !$this->linked($order)
+            || !preg_match('/^[a-f0-9]{32}$/D', $event)
+            || !in_array($action, ['prepare', 'confirm', 'resume'], true)) {
+            throw new \RuntimeException('Unsupported TS cancellation');
+        }
+        return $this->locked((int) $order->id, function () use ($order, $event, $action, $clear) {
+            $id = (int) $order->id;
+            $state = json_decode(file_get_contents($this->statePath($id)), true, 512, JSON_THROW_ON_ERROR);
+            $fresh = Order::find($id);
+            if (!$fresh || (string) $fresh->order_number !== $state['order_number']
+                || (int) $state['order_id'] !== $id || (string) $order->order_number !== $state['order_number']) {
+                throw new \RuntimeException('No verified TS link');
+            }
+            $sender = GpmOrderLifecycle::ownerCode($fresh);
+            if ($sender === null) {
+                throw new \RuntimeException('No verified TS owner');
+            }
+            $previous = $state['cancellation'] ?? [];
+            if (($previous['event'] ?? '') === $event && ($previous['action'] ?? '') === $action) {
+                if (isset($previous['receipt'])) {
+                    return $previous['receipt'];
+                }
+                return $this->drainCancellation($fresh, $state);
+            }
+            if ($action === 'prepare') {
+                if ($previous && (($previous['receipt'] ?? '') !== 'open' || $previous['event'] === $event)) {
+                    throw new \RuntimeException('Cancellation already active');
+                }
+            } elseif (($previous['event'] ?? '') !== $event || ($previous['sender_crm_id'] ?? '') !== $sender
+                || !in_array($previous['receipt'] ?? '', $action === 'resume' ? ['pending', 'review'] : ['pending'], true)) {
+                throw new \RuntimeException('Cancellation is not ready');
+            }
+            $state['cancellation'] = [
+                'event' => $event, 'action' => $action, 'clear' => $clear, 'sender_crm_id' => $sender,
+            ];
+            $this->writeState($id, $state);
+            return $this->drainCancellation($fresh, $state);
+        });
+    }
+
+    private function drainCancellation(Order $current, array $state): string
+    {
+        $number = (string) $current->order_number;
+        if ($state['order_number'] !== $number || (int) $state['order_id'] !== (int) $current->id) {
+            throw new \RuntimeException('Link changed during cancellation');
+        }
+        $snapshot = $this->snapshot($this->request()->get($this->endpoint($number)), $number);
+        $bridge = new GpmOrderLifecycle($this->request(), $number);
+        $receipt = $bridge->deliverCancellation($current, $snapshot, $state['cancellation']);
+        $state['cancellation']['receipt'] = $receipt;
+        $this->writeState((int) $current->id, $state);
+        return $receipt;
+    }
+
+    private function reportDeferred(Order $order): void
+    {
+        try {
+            if (!$this->lifecycleEnabled() || !$this->linked($order)) {
+                return;
+            }
+            $this->locked((int) $order->id, function () use ($order) {
+                $state = json_decode(file_get_contents($this->statePath((int) $order->id)), true, 512, JSON_THROW_ON_ERROR);
+                $number = (string) $order->order_number;
+                if ($state['order_number'] !== $number || (int) $state['order_id'] !== (int) $order->id) {
+                    return;
+                }
+                $snapshot = $this->snapshot($this->request()->get($this->endpoint($number)), $number);
+                if (empty($snapshot['lifecycle']['incident']) && !in_array($snapshot['status'], ['JUNK', 'CONVERTED'], true)) {
+                    (new GpmOrderLifecycle($this->request(), $number))->send($snapshot, 'sync_error');
+                }
+            });
+        } catch (\Throwable $ignored) {
+            // No outbound fallback. The linked-order job will retry on the next pass.
+        }
+    }
+
     private function directory(): string
     {
         $directory = storage_path('app/gpm-app-sync');
@@ -84,6 +168,8 @@ class GpmAppOrderSync
             $this->writeState((int) $order->id, [
                 'order_id' => (int) $order->id,
                 'order_number' => (string) $order->order_number,
+                'owner_id' => (int) ($order->logist_id ?? 0),
+                'owner_account' => (string) ($appOrder['logist_account_id'] ?? ''),
                 'base_crm' => $publishedCrm,
                 // On first linkage, existing app edits must win over the CRM
                 // snapshot used to publish. The first sync reconciles them.
@@ -146,7 +232,11 @@ class GpmAppOrderSync
                     throw new \RuntimeException('Started or closed order cannot be resubmitted');
                 }
                 $app = $this->comparableFields($snapshot['fields']);
-                $plan = GpmOrderSyncPlan::make($state['base_crm'], $state['base_app'], $this->crmFields($current), $app);
+                if ($this->lifecycleEnabled() && (($snapshot['lifecycle']['state'] ?? '') !== 'open'
+                    || !empty($state['cancellation']) && ($state['cancellation']['receipt'] ?? '') !== 'open')) {
+                    throw new \RuntimeException('Cancellation not settled');
+                }
+                $plan = GpmOrderSyncPlan::make($state['base_crm'], $state['base_app'], $this->crmFields($current), $app, $this->lifecycleEnabled());
                 return ['revision' => $snapshot['revision'], 'fields' => array_merge($app, $plan['to_app'])];
             });
         });
@@ -159,8 +249,47 @@ class GpmAppOrderSync
                 return false;
             }
             return $this->locked((int) $order->id, function () use ($order) {
+                if ($this->lifecycleEnabled()) {
+                    $state = json_decode(file_get_contents($this->statePath((int) $order->id)), true, 512, JSON_THROW_ON_ERROR);
+                    if (isset($state['cancellation'])) {
+                        $receipt = $state['cancellation']['receipt'] ?? null;
+                        if ($receipt === null) {
+                            $fresh = Order::find($order->id);
+                            if (!$fresh) {
+                                throw new \RuntimeException('Missing TS order');
+                            }
+                            $this->drainCancellation($fresh, $state);
+                            return true;
+                        }
+                        if ($receipt !== 'open') {
+                            return true;
+                        }
+                    }
+                    $routed = DB::transaction(function () use ($order, &$state) {
+                        $current = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+                        $number = (string) $current->order_number;
+                        if ($number !== $state['order_number'] || (int) $state['order_id'] !== (int) $current->id) {
+                            throw new \RuntimeException('Order identity mismatch');
+                        }
+                        if (in_array((int) $current->status_id, [Order::STATUS_COMPLETED, Order::STATUS_RETURNED, Order::STATUS_DELETE], true)) {
+                            return 'closed';
+                        }
+                        $snapshot = $this->snapshot($this->request()->get($this->endpoint($number)), $number);
+                        if (in_array($snapshot['status'], ['CONVERTED', 'JUNK'], true)) {
+                            return 'closed';
+                        }
+                        $lifecycle = new GpmOrderLifecycle($this->request(), $number);
+                        return $lifecycle->route($current, $snapshot, $state) ? 'ready' : 'deferred';
+                    });
+                    if ($routed !== 'ready') {
+                        return $routed === 'closed';
+                    }
+                    $this->writeState((int) $order->id, $state);
+                }
                 if (filter_var(env('GPM_APP_CREW_LEADER_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN)) {
-                    (new GpmCrewLeaderSync)->sync($order);
+                    if (!(new GpmCrewLeaderSync)->sync($order) && $this->lifecycleEnabled()) {
+                        throw new \RuntimeException('Leader sync deferred');
+                    }
                 }
                 $state = json_decode(file_get_contents($this->statePath((int) $order->id)), true, 512, JSON_THROW_ON_ERROR);
                 $next = DB::transaction(function () use ($order, $state) {
@@ -177,7 +306,16 @@ class GpmAppOrderSync
                     }
                     $crm = $this->crmFields($current);
                     $app = $this->comparableFields($snapshot['fields']);
-                    $plan = GpmOrderSyncPlan::make($state['base_crm'], $state['base_app'], $crm, $app);
+                    $authoritative = $this->lifecycleEnabled();
+                    if ($authoritative && ((int) $current->logist_id !== (int) $state['owner_id']
+                        || $snapshot['logist_account_id'] !== $state['owner_account']
+                        || ($snapshot['lifecycle']['state'] ?? '') !== 'open')) {
+                        throw new \RuntimeException('Order changed during routing');
+                    }
+                    $plan = GpmOrderSyncPlan::make($state['base_crm'], $state['base_app'], $crm, $app, $authoritative);
+                    if ($authoritative && array_diff($plan['conflicts'], array_keys($plan['to_app']))) {
+                        throw new \RuntimeException('Unexpected GPM-only edit; manual comparison required');
+                    }
                     if ($plan['to_app']) {
                         $snapshot = $this->snapshot($this->request()->patch($this->endpoint($number), [
                             'source_instance' => self::INSTANCE,
@@ -199,8 +337,10 @@ class GpmAppOrderSync
                             'order_id' => $current->id, 'fields' => array_keys($toCrm),
                         ]);
                     }
-                    // An interrupted write is retried from the old baseline and
-                    // converges because app values win conflicting changes.
+                    if ($authoritative && !empty($snapshot['lifecycle']['incident'])) {
+                        (new GpmOrderLifecycle($this->request(), $number))->send($snapshot, 'sync_ok');
+                    }
+                    // Advance the baseline only after both sides have accepted the same edit.
                     return ['state' => array_merge($state, [
                         'base_crm' => $this->crmFields($current),
                         'base_app' => $app,
@@ -212,7 +352,7 @@ class GpmAppOrderSync
                 if ($next !== null) {
                     $this->writeState((int) $order->id, $next['state']);
                     if ($next['conflicts']) {
-                        Log::info('GPM sync conflicts resolved using app values', [
+                        Log::info($this->lifecycleEnabled() ? 'GPM sync conflicts resolved using TS values' : 'GPM sync conflicts resolved using app values', [
                             'order_id' => $order->id, 'fields' => $next['conflicts'],
                         ]);
                     }
@@ -220,6 +360,7 @@ class GpmAppOrderSync
                 return true;
             });
         } catch (\Throwable $exception) {
+            $this->reportDeferred($order);
             Log::warning('GPM order sync deferred', [
                 'order_id' => $order->id,
                 // The exception class is safe; HTTP exceptions can contain URLs/headers.

@@ -24,7 +24,8 @@ def snapshot(order):
     state = order.get("_crm_lifecycle") or {}
     identity = [order["id"], order.get("created_at"), order.get("logist_account_id"),
                 state.get("version"), order.get("status"), order.get("pending_moderation_id")]
-    return {"protocol": PROTOCOL, "state": state.get("state", "open"),
+    return {"protocol": PROTOCOL, "source_instance": s.api().CRM_SYNC_INSTANCE, "order_id": order["id"],
+            "state": state.get("state", "open"),
             "event": state.get("event"), "incident": (order.get("_sync_incident") or {}).get("kind"),
             "version": hashlib.sha256(json.dumps(identity, ensure_ascii=True).encode()).hexdigest()}
 
