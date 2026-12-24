@@ -559,12 +559,18 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
                       ),
                     ),
                   ),
-                OrderAddressLink(order: order),
-                const SizedBox(height: 2),
-                Text('🗓 ${formatOrderSchedule(order['scheduled_at'])}'),
-                const SizedBox(height: 2),
-                Text(
-                  '$assignedCount/${order['workers_count']} грузчиков × ${order['hours']} ч',
+                if ((order['address']?.toString().trim() ?? '').isNotEmpty) ...[
+                  OrderMeta(Icons.place_outlined, OrderAddressLink(order: order)),
+                  const SizedBox(height: 4),
+                ],
+                OrderMeta(
+                  Icons.calendar_today_outlined,
+                  Text(formatOrderSchedule(order['scheduled_at'])),
+                ),
+                const SizedBox(height: 4),
+                OrderMeta(
+                  Icons.groups_outlined,
+                  Text('$assignedCount/${order['workers_count']} грузчиков × ${order['hours']} ч'),
                 ),
                 const SizedBox(height: 2),
                 Text(

@@ -159,13 +159,22 @@ class _ClientOrdersScreenState extends State<ClientOrdersScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const SizedBox(height: 4),
-                          Text(
-                            '${order['workers_count']} грузчиков, ${order['hours']} ч',
+                          if ((order['address']?.toString().trim() ?? '').isNotEmpty) ...[
+                            OrderMeta(
+                              Icons.place_outlined,
+                              OrderAddressLink(order: order, maxLines: 1),
+                            ),
+                            const SizedBox(height: 4),
+                          ],
+                          OrderMeta(
+                            Icons.calendar_today_outlined,
+                            Text(formatOrderSchedule(order['scheduled_at'])),
                           ),
-                          const SizedBox(height: 2),
-                          Text(formatOrderSchedule(order['scheduled_at'])),
-                          const SizedBox(height: 2),
-                          OrderAddressLink(order: order, maxLines: 1),
+                          const SizedBox(height: 4),
+                          OrderMeta(
+                            Icons.groups_outlined,
+                            Text('${order['workers_count']} грузчиков, ${order['hours']} ч'),
+                          ),
                           const SizedBox(height: 4),
                           Text(
                             workerRateText(order),

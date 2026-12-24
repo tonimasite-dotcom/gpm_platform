@@ -260,7 +260,7 @@ void main() {
     await tester.tap(find.byType(Tab).at(1));
     await tester.pumpAndSettle();
 
-    expect(find.text('👷 Набор исполнителей завершен'), findsNWidgets(2));
+    expect(find.text('Набор исполнителей завершен'), findsNWidgets(2));
     expect(find.textContaining('/2 чел.'), findsNothing);
     expect(find.textContaining('/3 чел.'), findsNothing);
   });
