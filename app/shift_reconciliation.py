@@ -45,8 +45,11 @@ def _row(order, worker, card, revision, marks, rated, review, terms):
     if api.assignment_confirmation.public_status(app) != "CONFIRMED":
         issues.append("assignment_pending")
     # A closed status must not hide a missing decision on changed terms.
-    if api.order_changes.notice({**order, "status": "IN_PROCESS"}, worker):
-        issues.append("terms_pending")
+    try:
+        if api.order_changes.notice({**order, "status": "IN_PROCESS"}, worker):
+            issues.append("terms_pending")
+    except (KeyError, TypeError, AttributeError):
+        issues.append("terms_history_invalid")
     if review:
         issues.append("attendance_review")
     if not rated and order["status"] == "CONVERTED":
