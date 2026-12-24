@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../main.dart' show gpmApi;
 import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
+import '../../utils/order_display.dart';
 import '../../widgets/context_help.dart';
 import '../../widgets/adaptive_buttons.dart';
 import 'attendance_location.dart';
@@ -52,16 +53,20 @@ List<String> _reviewLocations(Map proof) {
 
 class CrewAttendanceGate extends StatefulWidget {
   final String orderId;
-  final Widget child;
+  final Widget? child;
+  final Widget Function(String? checkInNotice)? legacyWorkerBuilder;
+  final String? scheduledAt;
   final VoidCallback? onChanged;
   final Future<Map<String, dynamic>> Function() locationProvider;
   const CrewAttendanceGate({
     super.key,
     required this.orderId,
-    required this.child,
+    this.child,
+    this.legacyWorkerBuilder,
+    this.scheduledAt,
     this.onChanged,
     this.locationProvider = readAttendanceLocation,
-  });
+  }) : assert((child == null) != (legacyWorkerBuilder == null));
   @override
   State<CrewAttendanceGate> createState() => _CrewAttendanceGateState();
 }
@@ -82,7 +87,7 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
           !_busy &&
           (ModalRoute.of(context)?.isCurrent ?? true) &&
           TickerMode.of(context)) {
-        setState(() => _future = gpmApi.getCrewAttendance(widget.orderId));
+        _refreshAttendance();
       }
     });
   }
@@ -91,6 +96,13 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
   void dispose() {
     _timer?.cancel();
     super.dispose();
+  }
+
+  void _refreshAttendance() {
+    final request = gpmApi.getCrewAttendance(widget.orderId);
+    setState(() {
+      _future = request;
+    });
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -227,6 +239,24 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
     });
   }
 
+  String? _checkInNotice(Map<String, dynamic> state) {
+    // The polled server decision wins even if the device clock is wrong.
+    if (state['check_in_allowed'] == true) return null;
+    DateTime? opensAt;
+    if (state['check_in_allowed'] == false) {
+      opensAt = DateTime.tryParse(state['check_in_opens_at']?.toString() ?? '');
+    } else {
+      // Demo mode and earlier API versions only supply the order schedule.
+      if (widget.scheduledAt == null) return null;
+      opensAt = DateTime.tryParse(widget.scheduledAt!)?.subtract(
+        const Duration(minutes: 15),
+      );
+      if (opensAt != null && !DateTime.now().isBefore(opensAt)) return null;
+    }
+    if (opensAt == null) return 'Уточните время начала смены у логиста';
+    return 'Приход можно отметить с ${formatOrderSchedule(opensAt.toIso8601String())}';
+  }
+
   bool _eligible(List<Map> roster, List<Map> proofs, String action) =>
       roster.any((person) {
         final eligible = action == 'check_in'
@@ -268,9 +298,7 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
               children: [
                 const Text('Не удалось обновить онлайн-табель'),
                 TextButton(
-                  onPressed: () => setState(
-                    () => _future = gpmApi.getCrewAttendance(widget.orderId),
-                  ),
+                  onPressed: _refreshAttendance,
                   child: const Text('Повторить'),
                 ),
               ],
@@ -285,8 +313,9 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
         );
       }
       final data = snapshot.data!;
+      final checkInNotice = _checkInNotice(data);
       if (data['enabled'] != true || data['role'] == 'client') {
-        return widget.child;
+        return widget.legacyWorkerBuilder?.call(checkInNotice) ?? widget.child!;
       }
       final roster = (data['roster'] as List? ?? []).whereType<Map>().toList();
       final proofs = (data['proofs'] as List? ?? []).whereType<Map>().toList();
@@ -296,6 +325,11 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
       final isLogist = data['role'] == 'logist';
       final paused = data['paused'] == true;
       final solo = data['mode'] == 'solo';
+      final needsCheckIn = _eligible(roster, proofs, 'check_in');
+      final canCheckIn = !paused && checkInNotice == null && needsCheckIn;
+      final canCheckOut = !paused && _eligible(roster, proofs, 'check_out');
+      final sessionBlocked = paused ||
+          (session?['action'] == 'check_in' && checkInNotice != null);
       final help = switch ((isLogist, solo, isLeader)) {
         (true, _, _) => HelpTopics.logistAttendance,
         (_, true, _) => HelpTopics.soloAttendance,
@@ -456,16 +490,17 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
                   'Геопозиция нужна только при отметке. Устаревший замер повторим автоматически. Если проверка не пройдет, отметку увидит логист.',
                   style: TextStyle(color: GpmColors.muted, fontSize: 12),
                 ),
+                if (checkInNotice != null &&
+                    (needsCheckIn || session?['action'] == 'check_in')) ...[
+                  const SizedBox(height: 8),
+                  Text(checkInNotice),
+                ],
                 const SizedBox(height: 10),
                 if (solo)
                   _button(
                     'Показать мой QR',
                     Icons.qr_code_2,
-                    !paused &&
-                            (_eligible(roster, proofs, 'check_in') ||
-                                _eligible(roster, proofs, 'check_out'))
-                        ? _presence
-                        : null,
+                    canCheckIn || canCheckOut ? _presence : null,
                     key: const Key('crew_presence'),
                   )
                 else if (!isLeader) ...[
@@ -474,11 +509,8 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
                   _button(
                     'Показать QR старшему',
                     Icons.qr_code_2,
-                    !paused &&
-                            (data['leader_account_id']?.toString() ?? '')
-                                .isNotEmpty &&
-                            (_eligible(roster, proofs, 'check_in') ||
-                                _eligible(roster, proofs, 'check_out'))
+                    (data['leader_account_id']?.toString() ?? '').isNotEmpty &&
+                            (canCheckIn || canCheckOut)
                         ? _presence
                         : null,
                     key: const Key('crew_presence'),
@@ -489,16 +521,12 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
                       _button(
                         'Собрать приход',
                         Icons.login,
-                        !paused && _eligible(roster, proofs, 'check_in')
-                            ? () => _start('check_in')
-                            : null,
+                        canCheckIn ? () => _start('check_in') : null,
                       ),
                       _button(
                         'Собрать уход',
                         Icons.logout,
-                        !paused && _eligible(roster, proofs, 'check_out')
-                            ? () => _start('check_out')
-                            : null,
+                        canCheckOut ? () => _start('check_out') : null,
                       ),
                     ],
                   )
@@ -527,7 +555,7 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
                     _button(
                       'Сканировать QR исполнителя',
                       Icons.qr_code_scanner,
-                      paused
+                      sessionBlocked
                           ? null
                           : () => _scan(session['session_id'].toString()),
                       key: const Key('crew_scan'),
@@ -536,7 +564,8 @@ class _CrewAttendanceGateState extends State<CrewAttendanceGate> {
                   _button(
                     'Показать QR клиенту',
                     Icons.qr_code_2,
-                    !paused && (session['members'] as List? ?? []).isNotEmpty
+                    !sessionBlocked &&
+                            (session['members'] as List? ?? []).isNotEmpty
                         ? () => _freeze(session['session_id'].toString())
                         : null,
                     key: const Key('crew_freeze'),

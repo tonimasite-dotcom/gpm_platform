@@ -305,11 +305,13 @@ class _OrderAttendancePanelState extends State<OrderAttendancePanel> {
 
 class WorkerAttendancePanel extends StatefulWidget {
   final String orderId;
+  final String? scheduledAt;
   final VoidCallback? onChanged;
 
   const WorkerAttendancePanel({
     super.key,
     required this.orderId,
+    this.scheduledAt,
     this.onChanged,
   });
 
@@ -371,7 +373,8 @@ class _WorkerAttendancePanelState extends State<WorkerAttendancePanel> {
     return CrewAttendanceGate(
       orderId: widget.orderId,
       onChanged: widget.onChanged,
-      child: FutureBuilder<Map<String, dynamic>>(
+      scheduledAt: widget.scheduledAt,
+      legacyWorkerBuilder: (checkInNotice) => FutureBuilder<Map<String, dynamic>>(
         future: _future,
         builder: (context, snapshot) {
           final rows = (snapshot.data?['attendance'] as List? ?? const [])
@@ -380,6 +383,7 @@ class _WorkerAttendancePanelState extends State<WorkerAttendancePanel> {
           final row = rows.isEmpty ? null : rows.first;
           final status = row?['status']?.toString() ?? 'not_started';
           final completed = status == 'completed';
+          final notice = status == 'not_started' ? checkInNotice : null;
           final buttonText = status == 'checked_in'
               ? 'Отметить уход'
               : 'Отметить приход';
@@ -407,12 +411,18 @@ class _WorkerAttendancePanelState extends State<WorkerAttendancePanel> {
                     )
                   else if (row != null)
                     _AttendanceRow(row: row),
+                  if (notice != null && snapshot.hasData) ...[
+                    const SizedBox(height: 8),
+                    Text(notice),
+                  ],
                   if (!completed) ...[
                     const SizedBox(height: 12),
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: _creating ? null : _createChallenge,
+                        onPressed: _creating || !snapshot.hasData || notice != null
+                            ? null
+                            : _createChallenge,
                         child: GpmButtonContent(
                           icon: const Icon(Icons.qr_code_2),
                           label: Text(buttonText),

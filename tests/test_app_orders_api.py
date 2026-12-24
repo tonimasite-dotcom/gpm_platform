@@ -1650,6 +1650,7 @@ class ActiveApiTests(unittest.TestCase):
                 order = api.persist_published_order(incoming, actor=client)
                 order["status"] = "IN_PROCESS"
                 order["assigned_worker_ids"] = [worker_id]
+                order["scheduled_at"] = api.serialize_datetime(api.utc_now())
                 api.save_order(order)
 
                 challenge = api.create_attendance_challenge(
@@ -1743,6 +1744,7 @@ class ActiveApiTests(unittest.TestCase):
                 order = api.persist_published_order(incoming, actor=logist)
                 order["status"] = "IN_PROCESS"
                 order["assigned_worker_ids"] = [worker_id]
+                order["scheduled_at"] = api.serialize_datetime(api.utc_now())
                 api.save_order(order)
 
                 challenge = api.create_attendance_challenge(
@@ -2134,10 +2136,12 @@ class ActiveApiTests(unittest.TestCase):
                 worker_order = api.order_for_user(api.get_order(order["id"]), worker)
                 revision = worker_order["worker_assignment_confirmation"]["revision"]
                 api.decide_worker_assignment_atomically(order["id"], worker, revision, True)
-                challenge = api.create_attendance_challenge(order["id"], worker, public_api_url="https://api.example.test")
-                api.confirm_attendance_by_client(client, token=challenge["confirmation_url"].rsplit("/", 1)[1])
-                challenge = api.create_attendance_challenge(order["id"], worker, public_api_url="https://api.example.test")
-                api.confirm_attendance_by_client(client, token=challenge["confirmation_url"].rsplit("/", 1)[1])
+                start = api.parse_db_datetime(worker_order["scheduled_at"])
+                with patch.object(api, "utc_now", return_value=start):
+                    challenge = api.create_attendance_challenge(order["id"], worker, public_api_url="https://api.example.test")
+                    api.confirm_attendance_by_client(client, token=challenge["confirmation_url"].rsplit("/", 1)[1])
+                    challenge = api.create_attendance_challenge(order["id"], worker, public_api_url="https://api.example.test")
+                    api.confirm_attendance_by_client(client, token=challenge["confirmation_url"].rsplit("/", 1)[1])
                 api.review_order_worker_atomically(
                     order["id"], worker["sub"], "success", client,
                 )

@@ -801,6 +801,7 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
                       const SizedBox(height: 20),
                       WorkerAttendancePanel(
                         orderId: order['id'].toString(),
+                        scheduledAt: order['scheduled_at']?.toString(),
                         onChanged: _refreshOrder,
                       ),
                     ],

@@ -49,6 +49,7 @@ class CrewAttendanceTests(unittest.TestCase):
         self.member={"sub":"member","role":"worker"}
         self.logist={"sub":"logist","role":"logist"}
         self.order={"id":"SYNTHETIC/CREW","external_order_id":"SYNTHETIC/CREW","title":"Synthetic",
+            "scheduled_at":s.stamp(),
             "attendance_policy":"crew_geo_v1","status":"PROCESSED","source":"manual","created_by_role":"client","created_by":"client",
             "logist_account_id":"logist","assigned_worker_ids":["leader","member"],"workers_count":2,
             "crew_leader_account_id":"leader","address_lat":59.93,"address_lon":30.31,
@@ -91,6 +92,83 @@ class CrewAttendanceTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as caught:
             function(*args,**kwargs)
         self.assertEqual(caught.exception.status_code,status)
+
+    def change_schedule(self, scheduled_at, **updates):
+        with self.db() as connection:
+            order = api.read_order_in_connection(connection, self.order["id"], for_update=True)
+            order.update(scheduled_at=scheduled_at, **updates)
+            api.write_order_in_connection(connection, order)
+
+    def test_check_in_opens_at_exactly_fifteen_minutes_for_crew(self):
+        order_id = self.order["id"]
+        opens = api.utc_now().replace(microsecond=0)
+        start = (opens + timedelta(minutes=15)).astimezone(timezone(timedelta(hours=3)))
+        self.change_schedule(start.isoformat())
+        with patch.object(api, "utc_now", return_value=opens - timedelta(seconds=1)):
+            state = flow.state(order_id, self.member)
+            self.assertFalse(state["check_in_allowed"])
+            self.assertEqual(api.parse_db_datetime(state["check_in_opens_at"]), opens)
+            self.error(409, flow.start, order_id, self.leader, "check_in", self.geo())
+            self.error(409, flow.presence, order_id, self.member, self.geo())
+            self.error(409, flow.presence, order_id, self.leader, self.geo())
+            with self.db() as connection:
+                for table in (s.MEMBERS, s.SESSIONS, api.ATTENDANCE_CHALLENGES_TABLE_NAME):
+                    self.assertFalse(s.one(connection, f"SELECT 1 FROM {table} WHERE order_id=?", (order_id,)))
+        with patch.object(api, "utc_now", return_value=opens):
+            self.assertTrue(flow.state(order_id, self.leader)["check_in_allowed"])
+            _, _, token = self.batch()
+            api.confirm_attendance_by_client(self.client, token=token)
+            rows = api.list_order_attendance(order_id, self.client)["attendance"]
+            self.assertEqual(len(rows), 2)
+            for row in rows:
+                self.assertEqual(api.parse_db_datetime(row["check_in_at"]), opens)
+
+    def test_legacy_qr_rechecks_schedule_and_never_blocks_check_out(self):
+        order_id = self.order["id"]
+        future = s.stamp(api.utc_now() + timedelta(days=1))
+        self.change_schedule(future, attendance_policy=None, status="IN_PROCESS")
+
+        def issue():
+            return api.create_attendance_challenge(order_id, self.member, public_api_url="https://example.test")
+
+        self.assertFalse(flow.state(order_id, self.member)["check_in_allowed"])
+        self.error(409, issue)
+        self.change_schedule(s.stamp())
+        old = issue()
+        self.change_schedule(future)
+        self.error(409, api.confirm_attendance_by_client, self.client, request_code=old["request_code"])
+        self.assertIsNone(api.list_order_attendance(order_id, self.member)["attendance"][0]["check_in_at"])
+        self.change_schedule(s.stamp())
+        api.confirm_attendance_by_client(self.client, request_code=issue()["request_code"])
+        self.change_schedule(future)
+        checkout = issue()
+        self.assertEqual(checkout["action"], "check_out")
+        result = api.confirm_attendance_by_client(self.client, request_code=checkout["request_code"])
+        self.assertEqual(result["status"], "completed")
+
+    def test_early_collected_at_cannot_be_approved_later(self):
+        order_id = self.order["id"]
+        _, _, token = self.batch(bad=True)
+        api.confirm_attendance_by_client(self.client, token=token)
+        proof = next(p for p in flow.state(order_id, self.logist)["proofs"] if p["status"] == "pending_review")
+        start = api.utc_now() + timedelta(days=1)
+        self.change_schedule(s.stamp(start))
+        with patch.object(api, "utc_now", return_value=start):
+            self.error(409, confirmation.review, proof["evidence_id"], self.logist, "approve", "Test review")
+            with self.db() as connection:
+                self.assertIsNone(api._read_attendance_in_connection(connection, order_id, "member"))
+            confirmation.review(proof["evidence_id"], self.logist, "reject", "Early scan")
+
+    def test_local_schedule_and_missing_or_invalid_start(self):
+        order_id = self.order["id"]
+        self.change_schedule("2027-01-02 12:00:00", timezone="Europe/Moscow")
+        state = flow.state(order_id, self.member)
+        self.assertEqual(state["check_in_opens_at"], "2027-01-02T08:45:00+00:00")
+        for value in (None, "bad date", "2027-01-02"):
+            with self.subTest(value=value):
+                self.change_schedule(value)
+                self.assertFalse(flow.state(order_id, self.member)["check_in_allowed"])
+                self.error(409, flow.presence, order_id, self.member, self.geo())
 
     def test_assigned_worker_only_sees_leader_name_and_own_attendance(self):
         order_id = self.order["id"]

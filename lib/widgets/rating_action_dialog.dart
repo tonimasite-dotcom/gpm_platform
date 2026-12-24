@@ -84,17 +84,18 @@ class _RatingActionDialogState extends State<_RatingActionDialog> {
   Future<void> _save() async {
     if (_saving || !_form.currentState!.validate()) return;
     final reason = _reason.text.trim();
-    final signature = jsonEncode([_result, reason]);
-    if (_signature != signature) {
-      _signature = signature;
-      _requestId =
-          '${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
-    }
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
+      final signature = jsonEncode([_result, reason]);
+      if (_signature != signature) {
+        // JavaScript bit shifts wrap at 32 bits. Keep the full 2^32 bound.
+        final nonce = Random.secure().nextInt(4294967296);
+        _requestId = '${DateTime.now().microsecondsSinceEpoch}-$nonce';
+        _signature = signature;
+      }
       await widget.save(_result, reason, _requestId!);
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
