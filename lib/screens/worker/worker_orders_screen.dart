@@ -15,7 +15,7 @@ import '../attendance/order_attendance.dart';
 import '../../widgets/adaptive_buttons.dart';
 import '../../widgets/order_address_link.dart';
 import 'worker_order_push_button.dart';
-import 'worker_referral_promo.dart';
+import 'worker_quick_start_guide.dart';
 
 class WorkerOrdersScreen extends StatefulWidget {
   const WorkerOrdersScreen({
@@ -229,11 +229,9 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
                 ),
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: WorkerReferralPromoCard(
-              onTap: () => showWorkerReferralPromo(context),
-            ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(12, 10, 12, 2),
+            child: WorkerOrderShortcuts(),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),

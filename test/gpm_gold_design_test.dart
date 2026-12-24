@@ -177,7 +177,7 @@ void main() {
             tester
                 .getSize(find.byKey(const Key('worker_referral_promo_card')))
                 .height,
-            lessThanOrEqualTo(96),
+            inInclusiveRange(48, 60),
           );
         }
         await captureGold(
@@ -185,6 +185,33 @@ void main() {
           key,
           'worker_${config.$1.toInt()}_${config.$3}_${config.$4}',
         );
+        final guide = find.text('Как начать работу');
+        expect(guide.hitTestable(), findsOneWidget);
+        expect(find.text('до 5 000 ₽').hitTestable(), findsOneWidget);
+        if (config.$3 == 1) {
+          expect(
+            tester.getCenter(guide).dy,
+            closeTo(
+              tester.getCenter(find.byKey(const Key('worker_referral_promo_card'))).dy,
+              2,
+            ),
+          );
+        }
+        await tester.tap(guide);
+        await tester.pumpAndSettle();
+        expect(find.text('Проверить документы'), findsOneWidget);
+        expect(find.text('Отметить смену'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        if (config.$3 == 1) {
+          await captureGold(
+            tester,
+            key,
+            'guide_${config.$1.toInt()}_${config.$4}',
+          );
+        }
+        await tester.tap(find.byTooltip('Закрыть'));
+        await tester.pumpAndSettle();
+        expect(find.text('Отметить смену'), findsNothing);
         // Exercise the actual tabs under the same app width and navigation.
         if (!config.$4) {
           final nav = find.byType(BottomNavigationBar);
