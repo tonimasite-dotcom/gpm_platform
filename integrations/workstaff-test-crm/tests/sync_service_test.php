@@ -11,6 +11,8 @@ namespace {
         return ['GPM_APP_API_URL' => 'https://app-api.gpmbot.ru', 'GPM_APP_API_TOKEN' => 'synthetic-token',
             'GPM_APP_ORDER_SYNC_ENABLED' => $GLOBALS['sync_enabled'],
             'GPM_TS_ORDER_ROUTING_ENABLED' => $GLOBALS['routing'] ?? false,
+            'GPM_TS_WORKER_SYNC_DATABASE' => 'synthetic_db',
+            'GPM_TS_WORKER_SYNC_SOCKET' => 'synthetic_socket',
             'GPM_APP_CREW_LEADER_SYNC_ENABLED' => $GLOBALS['crew_leader_enabled'] ?? false][$name] ?? $default;
     }
     function storage_path($suffix) { return $GLOBALS['fixture_dir'] . '/' . $suffix; }
@@ -72,6 +74,9 @@ namespace Illuminate\Support\Facades {
         public static function info($message, $context = []) { self::$messages[] = [$message, $context]; }
     }
     class DB {
+        public static function connection() { return new self; }
+        public function getDatabaseName() { return $GLOBALS['database'] ?? 'synthetic_db'; }
+        public function getConfig($key) { return $key === 'unix_socket' ? ($GLOBALS['socket'] ?? 'synthetic_socket') : ''; }
         public static $commitFailure = false;
         public static $failStateAfterCommit = false;
         public static function transaction($callback) {
@@ -151,6 +156,7 @@ namespace {
     require __DIR__ . '/../app/Services/Order/GpmOrderSyncPlan.php';
     require __DIR__ . '/../app/Services/Order/GpmAppOrderSync.php';
     require __DIR__ . '/../app/Services/Order/GpmOrderRouting.php';
+    require __DIR__ . '/../assignment-sync/GpmTsWorkerTransport.php';
     use App\Models\Order;
     use App\Services\Order\GpmAppOrderSync;
     use Illuminate\Support\Facades\DB;
@@ -305,6 +311,11 @@ namespace {
         check(\App\Services\Order\GpmCrewLeaderSync::$calls === 1, 'Handoff runs once inside existing order lock');
         $GLOBALS['crew_leader_enabled'] = false;
         $order = routingFixture($sync);
+        foreach (['database', 'socket'] as $setting) {
+            $GLOBALS[$setting] = 'unrelated';
+            check(!$sync->syncOrder($order) && !Http::$calls, 'No requests when TS scope is unverified');
+            unset($GLOBALS[$setting]);
+        }
         check($sync->syncOrder($order), 'Pin first owner');
         Order::$rows[1]->logist_id = 2;
         check($sync->syncOrder($order) && Http::$app['logist_account_id'] === 'user-2', 'Transfer verified TS owner');

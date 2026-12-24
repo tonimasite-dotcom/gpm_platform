@@ -2638,7 +2638,16 @@ def worker_decline_history(worker_id, user):
         return []
     admin = logist_admin.is_admin_actor(user, profile)
     entries = []
-    for order in list_orders():
+    with db_connection() as connection:
+        if _is_sqlite_connection(connection):
+            condition = """EXISTS (SELECT 1 FROM json_each(data, '$._decline_history') AS d
+                                   WHERE json_extract(d.value, '$.worker_id') = ?)"""
+        else:
+            condition = """EXISTS (SELECT 1 FROM jsonb_each(data->'_decline_history') AS d
+                                   WHERE d.value->>'worker_id' = ?)"""
+        rows = crew_storage.query(connection, f"SELECT data FROM {TABLE_NAME} WHERE {condition}", (worker_id,))
+    for row in rows:
+        order = crew_storage.decode(row["data"])
         if order.get("moderation_parent_id") or not order.get("_decline_history"):
             continue
         if not admin and not logist_owns_order(order, user, profile=profile):

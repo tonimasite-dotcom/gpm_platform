@@ -221,6 +221,35 @@ class LogistAdminTests(unittest.TestCase):
                 send.assert_called_once()
                 self.assertEqual(send.call_args.args[2]["account_id"], self.staff["sub"])
 
+    def test_php_transport_and_gpm_api_agree_on_routing_request_and_receipt(self):
+        import json
+        import shutil
+        import subprocess
+        from pathlib import Path
+        php = shutil.which("php")
+        if not php:
+            self.skipTest("PHP CLI required for transport test")
+        script = Path(__file__).resolve().parents[1] / "integrations/workstaff-test-crm/tests/routing_transport.php"
+        order = api.persist_published_order(self.incoming("TS/234"), actor=None, strict_crm_owner=True)
+        oid = order["id"]
+        snapshot = api.read_crm_sync_snapshot(oid)
+        with subprocess.Popen([php, str(script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              text=True, encoding="utf-8") as process:
+            try:
+                process.stdin.write(json.dumps(snapshot) + "\n")
+                process.stdin.flush()
+                envelope = json.loads(process.stdout.readline())
+                self.assertEqual(envelope["path"], "/app-api/integration/order-routing/TS%2F234")
+                receipt = api.crm_order_routing.receive(oid, envelope["body"])
+                self.assertEqual(receipt["incident"], "sync_error")
+                process.stdin.write(json.dumps(receipt) + "\n")
+                process.stdin.flush()
+                self.assertEqual(json.loads(process.stdout.readline()), receipt)
+                self.assertEqual(process.wait(timeout=10), 0)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
     def test_sync_alerts_and_ownership_changes_require_matching_ts_version(self):
         order = api.persist_published_order(self.incoming("ROUTE-2"), actor=None, strict_crm_owner=True)
         oid = order["id"]

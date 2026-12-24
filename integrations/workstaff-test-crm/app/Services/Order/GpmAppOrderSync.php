@@ -4,6 +4,7 @@ namespace App\Services\Order;
 
 use App\Models\Order;
 use App\Models\Reference\MetroStation;
+use App\Services\Gpm\GpmTsWorkerTransport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -17,8 +18,14 @@ class GpmAppOrderSync
 
     public function enabled(): bool
     {
-        return rtrim((string) config('app.url'), '/') === self::INSTANCE
-            && filter_var(env('GPM_APP_ORDER_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN);
+        if (rtrim((string) config('app.url'), '/') !== self::INSTANCE
+            || !filter_var(env('GPM_APP_ORDER_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN)) {
+            return false;
+        }
+        if (filter_var(env('GPM_TS_ORDER_ROUTING_ENABLED', false), FILTER_VALIDATE_BOOLEAN)) {
+            GpmTsWorkerTransport::assertTsScope();
+        }
+        return true;
     }
 
     private function routingEnabled(): bool
@@ -190,6 +197,7 @@ class GpmAppOrderSync
             return $this->locked((int) $order->id, function () use ($order) {
                 if ($this->routingEnabled()) {
                     $state = json_decode(file_get_contents($this->statePath((int) $order->id)), true, 512, JSON_THROW_ON_ERROR);
+                    $previous = $state;
                     $routed = DB::transaction(function () use ($order, &$state) {
                         $current = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
                         $number = (string) $current->order_number;
@@ -209,7 +217,9 @@ class GpmAppOrderSync
                     if ($routed !== 'ready') {
                         return $routed === 'closed';
                     }
-                    $this->writeState((int) $order->id, $state);
+                    if ($previous !== $state) {
+                        $this->writeState((int) $order->id, $state);
+                    }
                 }
                 if (filter_var(env('GPM_APP_CREW_LEADER_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN)) {
                     if (!(new GpmCrewLeaderSync)->sync($order) && $this->routingEnabled()) {
