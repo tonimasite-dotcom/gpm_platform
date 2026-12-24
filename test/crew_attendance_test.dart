@@ -9,6 +9,8 @@ import 'package:gpm_platform/help/help_topics.dart';
 import 'package:gpm_platform/main.dart' as app;
 import 'package:gpm_platform/services/gpm_api_service.dart';
 import 'package:gpm_platform/screens/attendance/crew_attendance.dart';
+import 'package:gpm_platform/screens/attendance/order_attendance.dart';
+import 'package:gpm_platform/screens/worker/worker_orders_screen.dart';
 import 'package:gpm_platform/theme/gpm_theme.dart';
 import 'package:gpm_platform/widgets/context_help.dart';
 import 'support/load_test_fonts.dart';
@@ -17,6 +19,13 @@ class CrewFakeApi extends GpmApiService {
   Map<String, dynamic> state;
   final calls = <Map<String, dynamic>>[];
   CrewFakeApi(this.state);
+  @override
+  Future<Map<String, dynamic>> getOrderAttendance(String orderId) async => {
+    'attendance': [
+      {'status': state['legacy_status'] ?? 'not_started'},
+    ],
+  };
+
   @override
   Future<Map<String, dynamic>> getCrewAttendance(String orderId) async =>
       Map<String, dynamic>.from(jsonDecode(jsonEncode(state)) as Map);
@@ -137,6 +146,103 @@ Future<void> capture(WidgetTester tester, GlobalKey key, String name) async {
 void main() {
   setUpAll(loadMobileTestFonts);
   setUp(() => dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n'));
+  testWidgets('future assignment cannot request QR even with an older API', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = CrewFakeApi({...fixture(), 'mode': 'solo', 'session': null});
+    app.gpmApi = api;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildGpmTheme(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(1.2),
+          ),
+          child: child!,
+        ),
+        home: WorkerOrderDetailsScreen(order: {
+          'id': 'FUTURE',
+          'title': 'Завтрашняя смена',
+          'status': 'PROCESSED',
+          'is_assigned_to_worker': true,
+          'scheduled_at': DateTime.now().toUtc().add(
+            const Duration(days: 1),
+          ).toIso8601String(),
+        }),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final qr = find.byKey(const Key('crew_presence'));
+    expect(tester.widget<FilledButton>(qr).onPressed, isNull);
+    expect(find.textContaining('Приход можно отметить с'), findsOneWidget);
+    expect(api.calls, isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final mode in ['solo', 'leader', 'member', 'legacy']) {
+    testWidgets('server unlocks check-in on the open screen ($mode)', (
+      tester,
+    ) async {
+      final api = CrewFakeApi({
+        ...fixture(leader: mode != 'member'),
+        'enabled': mode != 'legacy',
+        'mode': mode == 'solo' ? 'solo' : 'crew',
+        'session': null,
+        'check_in_allowed': false,
+        // The device clock is already past this time. The server still wins.
+        'check_in_opens_at': '2020-01-02T08:45:00Z',
+      });
+      app.gpmApi = api;
+      await tester.pumpWidget(
+        host(const WorkerAttendancePanel(orderId: 'test')),
+      );
+      await tester.pumpAndSettle();
+      final button = switch (mode) {
+        'legacy' => find.widgetWithText(FilledButton, 'Отметить приход'),
+        'leader' => find.widgetWithText(FilledButton, 'Собрать приход'),
+        _ => find.byKey(const Key('crew_presence')),
+      };
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      expect(find.textContaining('Приход можно отметить с'), findsOneWidget);
+      api.state['check_in_allowed'] = true;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+      expect(find.textContaining('Приход можно отметить с'), findsNothing);
+      expect(api.calls, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('check-out stays enabled when arrivals are blocked', (tester) async {
+    for (final legacy in [true, false]) {
+      app.gpmApi = CrewFakeApi({
+        ...fixture(),
+        'enabled': !legacy,
+        'mode': 'solo',
+        'session': null,
+        'roster': [
+          {'worker_account_id': 'leader', 'check_in_at': '2026-01-01T10:00:00Z'},
+        ],
+        'legacy_status': 'checked_in',
+        'check_in_allowed': false,
+      });
+      await tester.pumpWidget(host(const WorkerAttendancePanel(orderId: 'test')));
+      await tester.pumpAndSettle();
+      final button = legacy
+          ? find.widgetWithText(FilledButton, 'Отметить уход')
+          : find.byKey(const Key('crew_presence'));
+      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+      expect(find.textContaining('Уточните время'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
   testWidgets('attendance help follows the role and QR mode', (tester) async {
     final cases = [
       (fixture(logist: true), HelpTopics.logistAttendance),
