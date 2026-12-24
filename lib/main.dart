@@ -222,22 +222,62 @@ class _GpmHeader extends StatelessWidget {
                         label: Text(role.label),
                       ),
                     )
+                  : MediaQuery.sizeOf(context).width < 660
+                  ? Align(
+                      alignment: Alignment.centerRight,
+                      child: PopupMenuButton<DevRole>(
+                        tooltip: 'Сменить роль в демо',
+                        initialValue: role,
+                        onSelected: onRoleChanged,
+                        itemBuilder: (context) => [
+                          for (final item in DevRole.values)
+                            PopupMenuItem(
+                              value: item,
+                              child: Text(item.label),
+                            ),
+                        ],
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  'Демо · ${role.label}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.labelLarge,
+                                ),
+                              ),
+                              const Icon(Icons.expand_more_rounded),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
                   : SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
-                      child: SegmentedButton<DevRole>(
-                        segments: DevRole.values
-                            .map(
-                              (item) => ButtonSegment<DevRole>(
-                                value: item,
-                                icon: Icon(item.icon),
-                                label: Text(item.label),
-                              ),
-                            )
-                            .toList(),
-                        selected: {role},
-                        onSelectionChanged: (selection) {
-                          onRoleChanged(selection.first);
-                        },
+                      child: Row(
+                        children: [
+                          const Text('Демо'),
+                          const SizedBox(width: 12),
+                          SegmentedButton<DevRole>(
+                            segments: DevRole.values
+                                .map(
+                                  (item) => ButtonSegment<DevRole>(
+                                    value: item,
+                                    icon: Icon(item.icon),
+                                    label: Text(item.label),
+                                  ),
+                                )
+                                .toList(),
+                            selected: {role},
+                            onSelectionChanged: (selection) {
+                              onRoleChanged(selection.first);
+                            },
+                          ),
+                        ],
                       ),
                     ),
             ),

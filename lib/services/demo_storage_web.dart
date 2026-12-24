@@ -1,11 +1,13 @@
-import 'package:web/web.dart' as web;
+// Only for the disposable design preview. No browser storage is shared
+// with the standard Pages demo and a reload resets the sample data.
+final _reviewValues = <String, String>{};
 
-String? readDemoValue(String key) => web.window.localStorage.getItem(key);
+String? readDemoValue(String key) => _reviewValues[key];
 
 void writeDemoValue(String key, String value) {
-  web.window.localStorage.setItem(key, value);
+  _reviewValues[key] = value;
 }
 
 void removeDemoValue(String key) {
-  web.window.localStorage.removeItem(key);
+  _reviewValues.remove(key);
 }
