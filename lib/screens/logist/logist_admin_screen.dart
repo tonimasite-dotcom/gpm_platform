@@ -188,8 +188,8 @@ class _PolicyDialogState extends State<_PolicyDialog> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Уведомлять о новых заявках'),
-              subtitle: const Text('Настройка для будущей рассылки о новых заявках'),
+              title: const Text('Уведомлять о поступлении заявок из CRM'),
+              subtitle: const Text('Только новые заявки этого логиста. Остальные уведомления приходят независимо.'),
               value: _notify,
               onChanged: (value) => setState(() => _notify = value),
             ),

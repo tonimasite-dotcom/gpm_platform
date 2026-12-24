@@ -61,4 +61,12 @@ check(!$plan['to_app'] && !$plan['to_crm'], 'Stable distinct representations mus
 $plan = GpmOrderSyncPlan::make($base, $base, $base, array_merge($base, ['status' => 'JUNK']));
 check(!$plan['to_app'] && !$plan['to_crm'], 'Lifecycle must remain outside content sync');
 
-echo "GPM sync planner: 11 scenarios passed\n";
+$newCrm = array_merge($base, ['price_per_hour' => 600]);
+$newApp = array_merge($base, ['price_per_hour' => 700]);
+$plan = GpmOrderSyncPlan::make($base, $base, $newCrm, $newApp, true);
+check($plan['to_app'] === ['price_per_hour' => 600] && !$plan['to_crm'], 'TS wins conflicting corporate edit');
+$plan = GpmOrderSyncPlan::make($base, $base, $base, $newApp, true);
+check(!$plan['to_app'] && !$plan['to_crm'] && $plan['conflicts'] === ['price_per_hour'], 'No reverse write on unexplained GPM drift');
+$plan = GpmOrderSyncPlan::make($crmBase, $appBase, $crmBase, $appBase, true);
+check(!$plan['to_app'] && !$plan['to_crm'] && !$plan['conflicts'], 'Keep historical staff rates');
+echo "GPM sync planner: legacy and TS-authoritative scenarios passed\n";

@@ -2,10 +2,10 @@
 
 namespace App\Services\Order;
 
-/** Field-wise three-way merge. App values win simultaneous changes. */
+/** Legacy three-way merge, with optional TS authority over linked order conditions. */
 class GpmOrderSyncPlan
 {
-    public static function make(array $baseCrm, array $baseApp, array $crm, array $app): array
+    public static function make(array $baseCrm, array $baseApp, array $crm, array $app, bool $tsAuthority = false): array
     {
         $toApp = [];
         $toCrm = [];
@@ -16,6 +16,19 @@ class GpmOrderSyncPlan
             }
             $crmChanged = !array_key_exists($field, $baseCrm) || $value !== $baseCrm[$field];
             $appChanged = !array_key_exists($field, $baseApp) || $app[$field] !== $baseApp[$field];
+            if ($tsAuthority) {
+                // A manual GPM approval can mirror a TS edit. Stable differences
+                // (e.g. historic rates) are not a reason to rewrite either side.
+                if ($crmChanged && $value !== $app[$field]) {
+                    $toApp[$field] = $value;
+                    if ($appChanged) {
+                        $conflicts[] = $field;
+                    }
+                } elseif ($appChanged && $value !== $app[$field]) {
+                    $conflicts[] = $field;
+                }
+                continue;
+            }
             if ($appChanged) {
                 if ($value !== $app[$field]) {
                     $toCrm[$field] = $app[$field];

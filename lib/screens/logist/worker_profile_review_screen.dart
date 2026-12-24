@@ -4,6 +4,18 @@ import '../../main.dart' show gpmApi;
 import '../../widgets/worker_rating.dart';
 import '../ratings/worker_rating_screen.dart';
 
+String _declineInfo(Map item) {
+  final date = DateTime.tryParse(item['decided_at'].toString())?.toLocal();
+  final minutes = item['minutes_left'];
+  final reason = (item['reason'] ?? '').toString();
+  return [
+    if (date != null) date.toString().substring(0, 16),
+    if (minutes is int)
+      minutes >= 0 ? 'До начала $minutes мин.' : 'После начала ${-minutes} мин.',
+    reason.isEmpty ? 'Причина не указана' : reason,
+  ].join('\n');
+}
+
 class WorkerProfileReviewScreen extends StatefulWidget {
   final String workerId;
 
@@ -85,6 +97,17 @@ class _WorkerProfileReviewScreenState extends State<WorkerProfileReviewScreen> {
                 const SizedBox(height: 12),
                 Text(workerRatingSummary(profile)),
                 const WorkerRatingRules(),
+                if ((profile['declines'] as List? ?? const []).isNotEmpty)
+                  ExpansionTile(
+                    title: const Text('Отказы после назначения'),
+                    children: [
+                      for (final item in (profile['declines'] as List).whereType<Map>())
+                        ListTile(
+                          title: Text('Заявка № ${item['order_id']}'),
+                          subtitle: Text(_declineInfo(item)),
+                        ),
+                    ],
+                  ),
                 OutlinedButton(
                   onPressed: () async {
                     await Navigator.push<void>(

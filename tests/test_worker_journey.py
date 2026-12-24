@@ -149,6 +149,27 @@ class WorkerJourney(unittest.TestCase):
     def bind(self, **overrides):
         return ts_assignment.exchange(self.oid, {**self.binding, **overrides}, self.key)
 
+    def test_manual_decline_is_scoped_private_and_idempotent(self):
+        self.start_pilot()
+        for bad in (None, {}, "", "  ", "x" * 501, "\x00"):
+            with self.assertRaises(HTTPException):
+                api.clean_decline_reason(bad)
+        reason = "Не успеваю приехать"
+        response = api.decide_worker_assignment_atomically(
+            self.oid, self.worker, self.revision, False, reason="  " + reason + "  ",
+        )
+        self.assertNotIn(reason, str(response))
+        order = api.get_order(self.oid)
+        self.assertNotIn(reason, str(api.shared_order(order)))
+        self.assertNotIn(reason, str(api.crm_sync_snapshot(order)))
+        self.assertNotIn(reason, str(api.order_for_user(order, {"role": "client"})))
+        self.assertNotIn(reason, str(api.order_for_user(order, {"role": "logist"})))
+        self.assertNotIn(self.worker_id, order["assigned_worker_ids"])
+        api.decide_worker_assignment_atomically(self.oid, self.worker, self.revision, False, reason="Повтор")
+        history = api.worker_decline_history(self.worker_id, self.logist)
+        self.assertEqual([row["reason"] for row in history], [reason])
+        self.assertEqual(api.worker_decline_history(self.worker_id, self.worker), [])
+
     def test_scoped_binding_replay_and_explicit_decline(self):
         self.start_pilot()
         result = self.bind()

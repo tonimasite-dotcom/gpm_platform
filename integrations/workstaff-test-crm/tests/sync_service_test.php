@@ -10,6 +10,7 @@ namespace {
     function env($name, $default = null) {
         return ['GPM_APP_API_URL' => 'https://app-api.gpmbot.ru', 'GPM_APP_API_TOKEN' => 'synthetic-token',
             'GPM_APP_ORDER_SYNC_ENABLED' => $GLOBALS['sync_enabled'],
+            'GPM_TS_ORDER_ROUTING_ENABLED' => $GLOBALS['routing'] ?? false,
             'GPM_APP_CREW_LEADER_SYNC_ENABLED' => $GLOBALS['crew_leader_enabled'] ?? false][$name] ?? $default;
     }
     function storage_path($suffix) { return $GLOBALS['fixture_dir'] . '/' . $suffix; }
@@ -25,7 +26,19 @@ namespace Carbon {
     }
 }
 namespace App\Models {
+    class User {
+        public $active = true;
+        public $gpm_app_crm_id = '1';
+        public function hasAnyRole($roles) { return true; }
+        public static function find($id) {
+            if (!$id) return null;
+            $user = new self;
+            $user->gpm_app_crm_id = (string) $id;
+            return $user;
+        }
+    }
     class Order {
+        public $logist_id = 1;
         public const STATUS_JOB = 2, STATUS_COMPLETED = 3, STATUS_RETURNED = 4, STATUS_DELETE = 5;
         public static $rows = [];
         public $id = 1, $order_number = '033/25', $status_id = 2, $city = 'Test city';
@@ -93,7 +106,27 @@ namespace Illuminate\Support\Facades {
         public function withHeaders($headers) { \check($headers['X-GPM-App-Token'] === 'synthetic-token', 'Integration token required'); return $this; }
         public function get($url) {
             Http::$calls[] = ['GET', $url];
+            if (strpos($url, '/crm-logists/') !== false) {
+                $code = basename($url);
+                return new FakeResponse(200, ['account_id' => 'user-' . $code, 'crm_logist_id' => $code]);
+            }
             return new FakeResponse(Http::$getStatus, Http::snapshot());
+        }
+        public function post($url, $body) {
+            Http::$calls[] = ['POST', $url, $body];
+            \check(strpos($url, '/order-routing/033%2F25') !== false, 'Wrong routing URL');
+            $life = &Http::$app['routing'];
+            if ($body['version'] !== $life['version']) return new FakeResponse(409, []);
+            $life['version'] = hash('sha256', $life['version']);
+            $action = $body['action'];
+            if ($action === 'owner') {
+                Http::$app['logist_account_id'] = 'user-' . $body['new_crm_id'];
+            } elseif (in_array($action, ['owner_missing', 'sync_error', 'sync_ok'], true)) {
+                $life['incident'] = $action === 'sync_ok' ? null : $action;
+            } else {
+                throw new \RuntimeException('Unexpected routing action');
+            }
+            return new FakeResponse(200, $life);
         }
         public function patch($url, $body) {
             Http::$calls[] = ['PATCH', $url, $body];
@@ -117,6 +150,7 @@ namespace App\Services\Order {
 namespace {
     require __DIR__ . '/../app/Services/Order/GpmOrderSyncPlan.php';
     require __DIR__ . '/../app/Services/Order/GpmAppOrderSync.php';
+    require __DIR__ . '/../app/Services/Order/GpmOrderRouting.php';
     use App\Models\Order;
     use App\Services\Order\GpmAppOrderSync;
     use Illuminate\Support\Facades\DB;
@@ -135,6 +169,19 @@ namespace {
         Http::$app = ['protocol' => GpmAppOrderSync::PROTOCOL, 'source_instance' => GpmAppOrderSync::INSTANCE,
             'order_id' => $order->order_number, 'status' => 'IN_PROCESS', 'fields' => $fields];
         $sync->rememberPublication($order, '+79990000000', array_merge($fields, ['source_instance' => GpmAppOrderSync::INSTANCE]), $fields);
+        return $order;
+    }
+    function routingFixture($sync) {
+        $GLOBALS['routing'] = true;
+        $order = fixture($sync);
+        $order->status_id = 1;
+        $order->save();
+        Http::$app['logist_account_id'] = 'user-1';
+        Http::$app['status'] = 'PROCESSED';
+        Http::$app['routing'] = [
+            'protocol' => 'gpm-ts-routing-v1', 'version' => str_repeat('a', 64),
+            'source_instance' => GpmAppOrderSync::INSTANCE, 'order_id' => $order->order_number,
+        ];
         return $order;
     }
     try {
@@ -257,7 +304,33 @@ namespace {
         check($sync->syncOrder($order), 'Leader handoff works during publication hold');
         check(\App\Services\Order\GpmCrewLeaderSync::$calls === 1, 'Handoff runs once inside existing order lock');
         $GLOBALS['crew_leader_enabled'] = false;
-        echo "GPM sync service: background, staging, hold and progress checks passed\n";
+        $order = routingFixture($sync);
+        check($sync->syncOrder($order), 'Pin first owner');
+        Order::$rows[1]->logist_id = 2;
+        check($sync->syncOrder($order) && Http::$app['logist_account_id'] === 'user-2', 'Transfer verified TS owner');
+        Http::$calls = [];
+        check($sync->syncOrder($order) && !in_array('POST', array_column(Http::$calls, 0), true), 'No repeated transfer');
+        Order::$rows[1]->logist_id = null;
+        check(!$sync->syncOrder($order) && Http::$app['routing']['incident'] === 'owner_missing', 'Alert on missing owner');
+
+        $order = routingFixture($sync);
+        Http::$app['logist_account_id'] = 'unknown';
+        check(!$sync->syncOrder($order) && Http::$app['logist_account_id'] === 'unknown', 'No historical account adoption');
+        check(Http::$app['routing']['incident'] === 'sync_error', 'Report ownership conflict');
+
+        $order = routingFixture($sync);
+        Order::$rows[1]->workers_cost = 650;
+        Http::$app['fields']['price_per_hour'] = 999;
+        check($sync->syncOrder($order) && Http::$app['fields']['price_per_hour'] === 650, 'Authoritative TS edit');
+        Http::$app['fields']['price_per_hour'] = 450;
+        check(!$sync->syncOrder($order) && Order::$rows[1]->workers_cost === 650, 'Never overwrite TS from GPM drift');
+
+        foreach ([Order::STATUS_DELETE, Order::STATUS_RETURNED, Order::STATUS_COMPLETED] as $status) {
+            $order = routingFixture($sync);
+            Order::$rows[1]->status_id = $status;
+            check($sync->syncOrder($order) && !Http::$calls, 'Do not route or sync closed orders');
+        }
+        echo "GPM sync service: routing, conflict handling and legacy checks passed\n";
     } finally {
         // Only files created by this test, inside its unique fixture directory.
         foreach (glob(storage_path('app/gpm-app-sync/*')) ?: [] as $path) { unlink($path); }

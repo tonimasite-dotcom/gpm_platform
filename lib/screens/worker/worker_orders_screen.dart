@@ -599,38 +599,67 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
     bool assignment = false,
   }) async {
     if (isApplying) return;
+    String reason = '';
     if (!accepted) {
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: Text(assignment ? 'Отказаться от выхода?' : 'Отклонить изменения?'),
-          content: Text(
-            assignment
-                ? 'Назначение будет снято. Логист увидит ваш отказ.'
-                : 'Вы откажетесь от заявки. Рейтинг сохранится.',
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            scrollable: true,
+            title: Text(assignment ? 'Отказаться от выхода?' : 'Отклонить изменения?'),
+            content: assignment
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Назначение будет снято. Логист увидит ваш отказ.'),
+                      const SizedBox(height: 12),
+                      TextField(
+                        minLines: 2,
+                        maxLines: 4,
+                        maxLength: 500,
+                        decoration: const InputDecoration(
+                          labelText: 'Причина отказа',
+                          hintText: 'Коротко напишите, что произошло',
+                          helperText: 'Без личных данных и медицинских подробностей',
+                          helperMaxLines: 3,
+                        ),
+                        onChanged: (value) => update(() => reason = value.trim()),
+                      ),
+                    ],
+                  )
+                : const Text('Вы откажетесь от заявки. Рейтинг сохранится.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Назад'),
+              ),
+              FilledButton(
+                onPressed: assignment && (reason.isEmpty || reason.runes.length > 500)
+                    ? null
+                    : () => Navigator.pop(context, true),
+                child: Text(assignment ? 'Не буду' : 'Отклонить'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Назад'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(assignment ? 'Не буду' : 'Отклонить'),
-            ),
-          ],
         ),
       );
       if (!mounted || confirmed != true) return;
     }
     setState(() => isApplying = true);
     try {
-      final decide = assignment ? gpmApi.decideOrderAssignment : gpmApi.decideOrderChanges;
-      final response = await decide(
-        orderId: order['id'].toString(),
-        revision: revision,
-        accepted: accepted,
-      );
+      final response = assignment
+          ? await gpmApi.decideOrderAssignment(
+              orderId: order['id'].toString(),
+              revision: revision,
+              accepted: accepted,
+              reason: accepted ? null : reason,
+            )
+          : await gpmApi.decideOrderChanges(
+              orderId: order['id'].toString(),
+              revision: revision,
+              accepted: accepted,
+            );
       if (!mounted) return;
       final message = assignment
           ? (accepted ? 'Вы подтвердили выход' : 'Вы отказались от выхода')

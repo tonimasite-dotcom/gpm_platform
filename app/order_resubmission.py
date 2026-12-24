@@ -111,7 +111,7 @@ def request_moderation(order_id, payload):
                     old.update(moderation_state="superseded")
                     service.write_order_in_connection(connection, old)
             draft_id = PREFIX + uuid4().hex
-            draft = copy.deepcopy(parent)
+            draft = copy.deepcopy(service.shared_order(parent))
             for field in service.WORKFLOW_FIELDS:
                 draft.pop(field, None)
             for field in ("pending_moderation_id", "publication_review_hold",

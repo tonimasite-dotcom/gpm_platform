@@ -120,6 +120,14 @@ void main() {
     await tester.tap(find.text('Не буду'));
     await tester.pumpAndSettle();
     expect(find.text('Назначение будет снято. Логист увидит ваш отказ.'), findsOneWidget);
+    final submit = find.widgetWithText(FilledButton, 'Не буду').last;
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.enterText(find.byType(TextField), '  ');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.enterText(find.byType(TextField), 'Не успеваю приехать');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
   });
 
   testWidgets('changed conditions show both decisions and the description diff', (

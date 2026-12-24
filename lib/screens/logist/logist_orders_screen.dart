@@ -207,7 +207,7 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const WorkerOrderPushButton(assignmentOwner: true),
+        const WorkerOrderPushButton(assignmentOwner: true, logist: true),
         FutureBuilder<bool>(
           future: _createOrderAccess,
           builder: (context, snapshot) {
@@ -1083,6 +1083,10 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
             const SizedBox(height: 8),
             _StatusPill(text: status, color: color),
             const SizedBox(height: 20),
+            if (order['crm_issue'] != null)
+              Text(order['crm_issue'] == 'owner_missing'
+                  ? 'Проверьте ответственного логиста в CRM.'
+                  : 'Обмен с CRM прерван. Сверьте данные перед работой.'),
             if (order['moderation_parent_id'] == null)
               OrderAttendancePanel(orderId: order['id'].toString()),
             if (order['status'] == 'NEW' && order['has_published_copy'] == true)
@@ -1426,6 +1430,10 @@ class _ApplicationCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
+            if (onProfile != null && (application['decline_note'] ?? '').toString().isNotEmpty) ...[
+              Text('Причина отказа — ${application['decline_note']}'),
+              const SizedBox(height: 8),
+            ],
             if (showStaffDetails) ...[
               Wrap(
                 spacing: 6,

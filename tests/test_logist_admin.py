@@ -143,6 +143,122 @@ class LogistAdminTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(sorted(pool.map(submit, ("CONCURRENT-1", "CONCURRENT-2"))), [200, 409])
 
+    def test_only_new_crm_notification_follows_flag_and_other_events_stay_personal(self):
+        from app import logist_alerts as alerts
+        def events(order):
+            with api.db_connection() as connection:
+                return [(kind, who) for kind, who, _ in alerts.events(connection, order, api.utc_now())]
+
+        incoming = self.incoming("TS-EVENTS")
+        account = self.staff["sub"]
+        saved = api.persist_published_order(incoming, actor=None, strict_crm_owner=True)
+        again = api.persist_published_order(incoming, actor=None, strict_crm_owner=True)
+        self.assertEqual(len(again["_alert_events"]), 1)
+        self.assertEqual(events(saved), [("crm_order", account)])
+        logist_admin.update_policy(self.logist, self.staff_id, {"notify_new_orders": False})
+        self.assertEqual(events(saved), [])
+        saved.update(status="PROCESSED", scheduled_at="", applications=[{"id": "a", "status": "PENDING"}])
+        alerts.enqueue(saved, "worker_applied", "a")
+        self.assertEqual(events(saved), [("worker_applied", account)])
+        saved["assigned_worker_ids"] = ["w"]
+        saved["applications"][0].update(status="APPROVED", worker_id="w",
+            assignment_confirmation={"status": "CONFIRMED", "revision": "confirmed-one"})
+        alerts.enqueue(saved, "worker_confirmed", "confirmed-one")
+        self.assertEqual(events(saved), [("worker_confirmed", account)])
+        self.assertFalse(events({**saved, "moderation_parent_id": "parent"}))
+        self.assertFalse(events({**saved, "status": "JUNK"}))
+        saved["logist_account_id"] = ""
+        self.assertEqual(events(saved), [("owner_missing", self.logist["sub"])])
+
+    def test_alert_windows_and_pending_attendance_do_not_accuse_a_worker(self):
+        from datetime import timedelta
+        from app import logist_alerts as alerts
+        start = api.utc_now()
+        order = self.incoming("TS-DEADLINES")
+        order.update(status="PROCESSED", scheduled_at=api.serialize_datetime(start),
+                     workers_count=2, assigned_worker_ids=["w"], applications=[{
+                         "worker_id": "w", "status": "APPROVED",
+                         "assignment_confirmation": {"revision": "r", "status": "PENDING"},
+                     }])
+
+        def kinds(minutes):
+            with api.db_connection() as connection:
+                found = list(alerts.events(connection, order, start - timedelta(minutes=minutes)))
+            self.assertTrue(all(who == self.logist["sub"] for _, who, _ in found))
+            return [kind for kind, _, _ in found]
+
+        self.assertEqual(kinds(121), [])
+        self.assertEqual(kinds(120), ["crew_short"])
+        self.assertEqual(kinds(31), ["crew_short"])
+        self.assertEqual(kinds(30), ["crew_short", "unconfirmed"])
+        order["workers_count"] = 1
+        self.assertEqual(kinds(30), ["unconfirmed"])
+        order["applications"][0]["assignment_confirmation"]["status"] = "CONFIRMED"
+        self.assertEqual(kinds(30), [])
+        self.assertEqual(kinds(0), ["checkin_missing"])
+        with patch.object(alerts, "_arrived", return_value={"w"}):
+            self.assertEqual(kinds(0), [])
+        self.assertEqual(kinds(-20), [])
+        order["status"] = "CONVERTED"
+        self.assertEqual(kinds(0), [])
+
+    def test_real_alert_cycle_deduplicates_and_routes_to_current_staff_session(self):
+        from app import logist_alerts as alerts, order_push as push
+        from tests.test_order_push import subscription
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as tmp:
+            directory = Path(tmp).resolve()
+            push.prepare(directory)
+            for actor in (self.staff, self.logist):
+                push._subscribe(directory, {**actor, "sid": actor["sub"]},
+                                subscription("https://fcm.googleapis.com/fcm/send/" + actor["sub"]), owner=True)
+            api.persist_published_order(self.incoming("TS-PUSH"), actor=None, strict_crm_owner=True)
+            with (patch.object(push, "_active_assignment_owner_session", return_value=True),
+                  patch.object(push, "_send") as send):
+                alerts.tick(directory)
+                alerts.tick(directory)
+                send.assert_called_once()
+                self.assertEqual(send.call_args.args[2]["account_id"], self.staff["sub"])
+
+    def test_sync_alerts_and_ownership_changes_require_matching_ts_version(self):
+        order = api.persist_published_order(self.incoming("ROUTE-2"), actor=None, strict_crm_owner=True)
+        oid = order["id"]
+        routing = api.crm_order_routing
+        error = dict(source_instance=api.CRM_SYNC_INSTANCE, action="sync_error", event="d"*32,
+                     version=routing.snapshot(order)["version"])
+        for bad in ({"source_instance": "unrelated"}, {"action": "owner", "new_crm_id": 999999},
+                    {"version": "0"*64}, {"action": "unsupported"}, {"action": "owner", "new_crm_id": True}):
+            with self.assertRaises(HTTPException):
+                routing.receive(oid, {**error, **bad})
+        receipt = routing.receive(oid, error)
+        self.assertEqual(receipt, routing.receive(oid, error))
+        with self.assertRaises(HTTPException):
+            routing.receive(oid, {**error, "event": "c"*32, "action": "owner", "new_crm_id": self.admin_id})
+        stored = api.get_order(oid)
+        self.assertEqual(stored["logist_account_id"], self.staff["sub"])
+        with api.db_connection() as connection:
+            events = list(api.logist_alerts.events(connection, stored, api.utc_now()))
+        self.assertIn(("sync_error", self.logist["sub"], error["event"]), events)
+        self.assertNotIn("_sync_incident", api.shared_order(stored))
+        cleared = routing.receive(oid, {**error, "action": "sync_ok", "version": receipt["version"], "event": "f"*32})
+        self.assertIsNone(cleared["incident"])
+
+    def test_reassignment_revokes_old_access_and_does_not_send_a_second_crm_push(self):
+        order = api.persist_published_order(self.incoming("ROUTE-1"), actor=None, strict_crm_owner=True)
+        new_owner = self.actor("logist", "new-staff")
+        with api.db_connection() as connection:
+            number = ids.grant(connection, new_owner["sub"], assigned_by="test")["crm_logist_id"]
+        change = dict(source_instance=api.CRM_SYNC_INSTANCE, action="owner", event="c"*32,
+                      new_crm_id=number, version=api.crm_order_routing.snapshot(order)["version"])
+        api.crm_order_routing.receive(order["id"], change)
+        updated = api.get_order(order["id"])
+        self.assertFalse(api.logist_owns_order(updated, self.staff, profile=api.get_account_profile(self.staff)))
+        self.assertTrue(api.logist_owns_order(updated, new_owner, profile=api.get_account_profile(new_owner)))
+        with api.db_connection() as connection:
+            events = list(api.logist_alerts.events(connection, updated, api.utc_now()))
+        self.assertEqual(events, [("owner_changed", new_owner["sub"], change["event"])])
+
     def test_limit_serialized_in_sqlite(self):
         self.assert_limit_serialized()
 
