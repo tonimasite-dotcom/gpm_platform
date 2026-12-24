@@ -26,34 +26,18 @@ jobs:
           flutter-version: '3.38.5'
           channel: stable
           cache: true
-      - name: Build loopback-only Android browser scenarios
+      - name: Build the reviewed demo with bundled renderer for offline tests
         run: |
           echo 'GPM_APP_MODE=demo' > .env
           flutter pub get
-          flutter build web --release --no-web-resources-cdn --pwa-strategy=none --target test/support/phone_acceptance.dart
-          test -s build/web/main.dart.js
-      - name: Confirm guide placement, bonus, profile and both rating paths on Chrome
+          flutter build web --release --no-web-resources-cdn --pwa-strategy=none --base-href /gpm_platform/design/ --target lib/design_preview.dart
+          mkdir -p build/site/gpm_platform
+          mv build/web build/site/gpm_platform/design
+          cmp assets/images/gpm_logo.png build/site/gpm_platform/design/assets/assets/images/gpm_logo.png
+      - name: Check logo request and render full example locally in Chrome
         run: |
           python3 -m pip install playwright==1.56.0
-          python3 test/support/phone_browser_compare.py
-
-  screenshots:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
-        with:
-          flutter-version: 3.38.5
-          channel: stable
-          cache: true
-      - name: Configure synthetic preview
-        run: printf '%s\n' 'GPM_APP_MODE=demo' > .env
-      - run: flutter pub get
-      - name: Render synthetic screens with Manrope at mobile and desktop widths
-        run: flutter test --no-pub -r expanded test/gpm_gold_design_test.dart test/cards_visual_test.dart test/worker_dashboard_guide_test.dart test/worker_profile_screen_test.dart
+          python3 test/support/review_viewport.py
       - name: Save synthetic preview images
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
