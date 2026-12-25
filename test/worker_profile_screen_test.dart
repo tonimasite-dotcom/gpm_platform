@@ -24,7 +24,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Кабинет исполнителя'), findsOneWidget);
+    expect(find.text('Кабинет исполнителя'), findsNothing);
     expect(find.widgetWithText(TextFormField, 'ФИО'), findsOneWidget);
     expect(find.text('Email'), findsNothing);
     expect(find.text('Тип занятости'), findsNothing);

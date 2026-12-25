@@ -16,6 +16,8 @@ import 'chat_conversation_screen_test.dart' show FakeApi, FakeChatService;
 import 'support/load_test_fonts.dart';
 
 class DesignApi extends FakeApi {
+  int balance = 3500;
+
   @override
   Future<List<Map<String, dynamic>>> getOrders() async =>
       throw StateError('orders unavailable');
@@ -29,7 +31,7 @@ class DesignApi extends FakeApi {
     'summary': {
       'active_orders': 2,
       'pending_applications': 0,
-      'available_balance': 3500,
+      'available_balance': balance,
     },
   };
 }
@@ -203,6 +205,8 @@ void main() {
     expect(find.text('Заявка № 001/26'), findsOneWidget);
     expect(find.text('Заявка № 002/26'), findsNothing);
     await capture(tester, 'chats-active');
+    await tester.ensureVisible(find.text('Архив · 1'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Архив · 1'));
     await tester.pumpAndSettle();
     expect(find.text('Заявка № 002/26'), findsOneWidget);
@@ -217,6 +221,48 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
   for (final role in [ChatRole.client, ChatRole.worker, ChatRole.logist]) {
+    testWidgets('one scrollable filter row and compact search for ${role.name}', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        Scaffold(body: ChatThreadsScreen(role: role)),
+        const Size(320, 640),
+      );
+      expect(find.text('Чаты'), findsNothing);
+      expect(find.byIcon(Icons.help_outline_rounded), findsNothing);
+      final search = find.byType(TextField);
+      final height = tester.getSize(search).height;
+      expect(height, inInclusiveRange(40, 46));
+      final active = find.text('Активные · 1');
+      final unread = find.text('Непрочитанные · 1');
+      final archive = find.text('Архив · 1');
+      final y = tester.getCenter(active).dy;
+      expect(tester.getCenter(unread).dy, closeTo(y, 1));
+      expect(tester.getCenter(archive).dy, closeTo(y, 1));
+      final left = tester.getTopLeft(archive).dx;
+      await tester.drag(active, const Offset(-180, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(archive).dx, lessThan(left));
+      await tester.tap(archive);
+      await tester.pumpAndSettle();
+      expect(find.text('Заявка № 002/26'), findsOneWidget);
+      await tester.enterText(search, '001/26');
+      await tester.pumpAndSettle();
+      expect(tester.getSize(search).height, height);
+      expect(find.text('Заявка № 001/26'), findsOneWidget);
+      await tester.tap(find.byTooltip('Очистить поиск'));
+      await tester.pumpAndSettle();
+      expect(find.text('Заявка № 002/26'), findsOneWidget);
+      await tester.ensureVisible(unread);
+      await tester.pumpAndSettle();
+      await tester.tap(unread);
+      await tester.pumpAndSettle();
+      expect(find.text('Заявка № 001/26'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('compact conversation and archive for ${role.name}', (
       tester,
     ) async {
@@ -259,6 +305,19 @@ void main() {
       await capture(tester, 'dashboard-${size.width.toInt()}');
     });
   }
+  testWidgets('large payouts stay legible on a narrow phone', (tester) async {
+    api.balance = 1250000;
+    await open(
+      tester,
+      Scaffold(body: WorkerDashboardScreen(onOpenOrders: () {})),
+      const Size(320, 640),
+      scale: 1.2,
+    );
+    expect(find.text('1 250 000 ₽').hitTestable(), findsOneWidget);
+    expect(find.text('Найти смену').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('chat search survives switching tabs', (tester) async {
     await open(tester, const WorkerHomeScreen(), const Size(390, 844));
     await tester.tap(find.text('Чаты').last);

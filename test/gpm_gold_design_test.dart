@@ -24,6 +24,30 @@ double contrast(Color first, Color second) {
 class _DesignOrdersApi extends GpmApiService {
   final bool empty;
   _DesignOrdersApi({this.empty = false});
+
+  @override
+  bool get isApiMode => true;
+
+  @override
+  Future<Map<String, dynamic>> getMyProfile() async =>
+      (await getWorkerProfile(GpmApiService.demoWorkerId))!;
+
+  @override
+  Future<Map<String, dynamic>> getMyFinance() async => {
+    'available': empty ? 0 : 12500,
+    'transactions': <Map<String, dynamic>>[],
+  };
+
+  @override
+  Future<Map<String, dynamic>> getMyDashboard() async => {
+    'profile': {'rating': 1},
+    'summary': {
+      'active_orders': 4,
+      'pending_applications': 2,
+      'available_balance': empty ? 0 : 12500,
+    },
+  };
+
   @override
   Future<Map<String, dynamic>?> getWorkerProfile(String workerId) async => {
     'display_name': 'Тестовый исполнитель',
@@ -229,8 +253,29 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Отметить смену'), findsNothing);
         // Exercise the actual tabs under the same app width and navigation.
-        if (!config.$4) {
+        if (!config.$4 || config.$1 <= 360) {
           final nav = find.byType(BottomNavigationBar);
+          await tester.tap(
+            find.descendant(of: nav, matching: find.text('Главная')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Кабинет исполнителя'), findsNothing);
+          expect(find.text('6'), findsOneWidget);
+          expect(find.text(config.$4 ? '0 ₽' : '12 500 ₽'), findsOneWidget);
+          if (config.$3 == 1) {
+            expect(find.byType(VerticalDivider), findsNWidgets(2));
+            final action = find.ancestor(
+              of: find.text('Найти смену'),
+              matching: find.byWidgetPredicate((w) => w is FilledButton),
+            );
+            expect(tester.getSize(action).height, inInclusiveRange(48, 50));
+          }
+          await captureGold(
+            tester,
+            key,
+            'home_${config.$1.toInt()}_${config.$3}',
+          );
+          expect(tester.takeException(), isNull);
           await tester.tap(
             find.descendant(of: nav, matching: find.text('Финансы')),
           );
@@ -263,6 +308,13 @@ void main() {
             find.descendant(of: nav, matching: find.text('Профиль')),
           );
           await tester.pumpAndSettle();
+          expect(find.text('Кабинет исполнителя'), findsNothing);
+          expect(guide.hitTestable(), findsOneWidget);
+          await captureGold(
+            tester,
+            key,
+            'guide_profile_${config.$1.toInt()}_${config.$3}',
+          );
           await tester.ensureVisible(find.text('Счет (для самозанятых)'));
           await tester.pumpAndSettle();
           await tester.tap(find.text('Счет (для самозанятых)'));
