@@ -312,14 +312,6 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const _ProfileHeader(
-                      icon: Icons.engineering_outlined,
-                      title: 'Кабинет исполнителя',
-                      subtitle:
-                          'Заполните основные данные и выберите города работы. '
-                          'Здесь же можно отправить паспорт и ИНН на проверку.',
-                    ),
-                    const SizedBox(height: 16),
                     const WorkerQuickStartGuide(initiallyExpanded: true),
                     const SizedBox(height: 16),
                     const DisplaySettings(),
@@ -672,52 +664,6 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ProfileHeader extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  const _ProfileHeader({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: GpmColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: GpmColors.line),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: GpmColors.red,
-              foregroundColor: Colors.white,
-              child: Icon(icon),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 4),
-                  Text(subtitle),
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

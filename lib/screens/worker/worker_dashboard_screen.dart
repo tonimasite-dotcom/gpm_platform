@@ -79,71 +79,28 @@ class _WorkerDashboardScreenState extends State<WorkerDashboardScreen> {
         return RefreshIndicator(
           onRefresh: _reload,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(14, 16, 14, 32),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
             children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: GpmColors.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: GpmColors.line),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Кабинет исполнителя',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Берите доступные заявки, отслеживайте назначенные '
-                      'смены и контролируйте выплаты.',
-                      style: TextStyle(color: GpmColors.graphite),
-                    ),
-                  ],
-                ),
+              _DashboardSummary(
+                active: activeApplications,
+                rating: _asInt(profile['rating']),
+                balance: _asInt(summary['available_balance']),
               ),
-              const SizedBox(height: 12),
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: _DashboardStat(
-                        icon: Icons.assignment_outlined,
-                        accent: GpmColors.red,
-                        label: 'Активные заявки',
-                        value: '$activeApplications',
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _DashboardStat(
-                        icon: Icons.star_outline,
-                        accent: GpmColors.yellow,
-                        label: 'Рейтинг',
-                        value: '${_asInt(profile['rating'])}',
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _DashboardStat(
-                        icon: Icons.account_balance_wallet_outlined,
-                        accent: GpmColors.graphite,
-                        label: 'Выплаты',
-                        value:
-                            '${_formatMoney(_asInt(summary['available_balance']))} ₽',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 8),
               FilledButton.icon(
                 onPressed: widget.onOpenOrders,
-                icon: const Icon(Icons.search),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(48, 42),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  visualDensity: VisualDensity.standard,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  textStyle: const TextStyle(
+                    fontFamily: 'Manrope',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                icon: const Icon(Icons.search_rounded, size: 19),
                 label: const Text('Найти смену'),
               ),
             ],
@@ -154,12 +111,92 @@ class _WorkerDashboardScreenState extends State<WorkerDashboardScreen> {
   }
 }
 
-class _DashboardStat extends StatelessWidget {
-  final IconData icon;
-  final Color accent;
-  final String label;
-  final String value;
+class _DashboardSummary extends StatelessWidget {
+  const _DashboardSummary({
+    required this.active,
+    required this.rating,
+    required this.balance,
+  });
 
+  final int active;
+  final int rating;
+  final int balance;
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = [
+      _DashboardStat(
+        icon: Icons.assignment_outlined,
+        accent: GpmColors.redInk,
+        label: 'Активные заявки',
+        value: '$active',
+      ),
+      _DashboardStat(
+        icon: Icons.star_rounded,
+        accent: const Color(0xFFCA8100),
+        label: 'Рейтинг',
+        value: '$rating',
+      ),
+      _DashboardStat(
+        icon: Icons.account_balance_wallet_outlined,
+        accent: GpmColors.business,
+        label: 'Выплаты',
+        value: '${_formatMoney(balance)} ₽',
+      ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+        final width = constraints.maxWidth / scale;
+        // Keep large type and long amounts readable without clipping digits.
+        final stacked = width < 280 || (width < 440 && balance.abs() >= 100000);
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: GpmColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: GpmColors.softLine),
+          ),
+          child: stacked
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Column(
+                    children: [
+                      for (final (index, stat) in stats.indexed) ...[
+                        if (index > 0)
+                          const Divider(height: 1, color: GpmColors.softLine),
+                        stat.row(),
+                      ],
+                    ],
+                  ),
+                )
+              : Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final (index, stat) in stats.indexed) ...[
+                          if (index > 0)
+                            const VerticalDivider(
+                              width: 1,
+                              color: GpmColors.softLine,
+                            ),
+                          Expanded(
+                            flex: index == 1 ? 5 : 7,
+                            child: stat.column(),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+        );
+      },
+    );
+  }
+}
+
+class _DashboardStat {
   const _DashboardStat({
     required this.icon,
     required this.accent,
@@ -167,45 +204,74 @@ class _DashboardStat extends StatelessWidget {
     required this.value,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: GpmColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: GpmColors.softLine),
-      ),
+  final IconData icon;
+  final Color accent;
+  final String label;
+  final String value;
+
+  Widget get _icon => Icon(icon, color: accent, size: 18);
+
+  Widget get _number => Text(
+    value,
+    style: const TextStyle(
+      color: GpmColors.black,
+      fontSize: 18,
+      fontWeight: FontWeight.w800,
+      height: 1.2,
+    ),
+  );
+
+  Widget get _caption => Text(
+    label,
+    textAlign: TextAlign.center,
+    style: const TextStyle(
+      color: GpmColors.graphite,
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      height: 1.25,
+    ),
+  );
+
+  Widget column() => MergeSemantics(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: accent, size: 20),
-          const SizedBox(height: 8),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: const TextStyle(
-                color: GpmColors.black,
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _icon,
+              const SizedBox(width: 5),
+              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: _number)),
+            ],
           ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: const TextStyle(
-              color: GpmColors.graphite,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+          const SizedBox(height: 4),
+          _caption,
+        ],
+      ),
+    ),
+  );
+
+  Widget row() => MergeSemantics(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          _icon,
+          const SizedBox(width: 8),
+          Expanded(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [_caption, _number],
             ),
           ),
         ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _DashboardError extends StatelessWidget {

@@ -41,7 +41,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Кабинет исполнителя'), findsOneWidget);
+    expect(find.text('Кабинет исполнителя'), findsNothing);
     expect(find.text('Активные заявки'), findsOneWidget);
     expect(find.text('Рейтинг'), findsOneWidget);
     expect(find.text('Выплаты'), findsOneWidget);

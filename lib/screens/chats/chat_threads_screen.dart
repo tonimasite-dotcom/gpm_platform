@@ -1,11 +1,11 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
 import '../../main.dart' show gpmApi, chatService;
 import '../../models/chat_models.dart';
 import '../../services/gpm_api_service.dart';
-import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
-import '../../widgets/context_help.dart';
 import 'chat_conversation_screen.dart';
 
 class ChatThreadsScreen extends StatefulWidget {
@@ -104,10 +104,7 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
               : _matches(t, _filter),
         )
         .toList();
-    final heading = Text(
-      'Чаты',
-      style: Theme.of(context).textTheme.headlineSmall,
-    );
+    final scroll = ScrollConfiguration.of(context);
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1120),
@@ -116,62 +113,63 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
           child: ListView(
             key: PageStorageKey('chat-threads-${widget.role.name}'),
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(14, 20, 14, 24),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
             children: [
-              if (widget.role == ChatRole.worker ||
-                  widget.role == ChatRole.logist)
-                HelpLabel(label: heading, topic: HelpTopics.chats)
-              else
-                heading,
-              const SizedBox(height: 14),
               TextField(
                 controller: _search,
+                textInputAction: TextInputAction.search,
+                style: Theme.of(context).textTheme.bodyMedium,
                 decoration: InputDecoration(
+                  isDense: true,
                   hintText: 'Поиск по всем чатам',
-                  prefixIcon: const Icon(Icons.search),
+                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  prefixIconConstraints: const BoxConstraints(
+                    minWidth: 42,
+                    minHeight: 42,
+                  ),
+                  suffixIconConstraints: const BoxConstraints(
+                    minWidth: 42,
+                    minHeight: 42,
+                  ),
                   suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
                           tooltip: 'Очистить поиск',
-                          icon: const Icon(Icons.close),
+                          icon: const Icon(Icons.close, size: 18),
+                          constraints: const BoxConstraints.tightFor(
+                            width: 42,
+                            height: 42,
+                          ),
                           onPressed: () => setState(() {
                             _search.clear();
                             _query = '';
                           }),
                         ),
                   contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
+                    horizontal: 12,
+                    vertical: 8,
                   ),
                 ),
                 onChanged: (value) =>
                     setState(() => _query = value.trim().toLowerCase()),
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final filter in _ThreadFilter.values)
-                    ChoiceChip(
-                      label: Text(
-                        '${filter.label} · ${threads.where((t) => _matches(t, filter)).length}',
-                      ),
-                      selected: _query.isEmpty && _filter == filter,
-                      showCheckmark: false,
-                      selectedColor: GpmColors.brandSoft,
-                      labelStyle: TextStyle(
-                        color: _filter == filter
-                            ? GpmColors.redInk
-                            : GpmColors.muted,
-                      ),
-                      onSelected: (_) => setState(() {
-                        _filter = filter;
-                        _query = '';
-                        _search.clear();
-                      }),
-                    ),
-                ],
+              const SizedBox(height: 6),
+              ScrollConfiguration(
+                behavior: scroll.copyWith(
+                  dragDevices: {...scroll.dragDevices, PointerDeviceKind.mouse},
+                ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final filter in _ThreadFilter.values) ...[
+                        if (filter != _ThreadFilter.active)
+                          const SizedBox(width: 6),
+                        _filterChip(filter, threads),
+                      ],
+                    ],
+                  ),
+                ),
               ),
               if (_query.isNotEmpty)
                 const Padding(
@@ -198,7 +196,7 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
                     ],
                   ),
                 ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
               if (_threads == null && !_refreshFailed)
                 const Padding(
                   padding: EdgeInsets.all(48),
@@ -249,6 +247,28 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
           ),
         ),
       ),
+    );
+  }
+
+  Widget _filterChip(_ThreadFilter filter, List<ChatThread> threads) {
+    final selected = _query.isEmpty && _filter == filter;
+    final count = threads.where((thread) => _matches(thread, filter)).length;
+    return ChoiceChip(
+      label: Text('${filter.label} · $count'),
+      selected: selected,
+      showCheckmark: false,
+      selectedColor: GpmColors.brandSoft,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+      labelStyle: TextStyle(
+        color: selected ? GpmColors.redInk : GpmColors.muted,
+        fontSize: 13,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      ),
+      onSelected: (_) => setState(() {
+        _filter = filter;
+        _query = '';
+        _search.clear();
+      }),
     );
   }
 

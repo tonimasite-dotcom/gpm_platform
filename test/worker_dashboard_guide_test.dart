@@ -87,7 +87,7 @@ void main() {
     await tester.tap(find.text('Главная'));
     await tester.pumpAndSettle();
     expect(header, findsNothing);
-    expect(find.text('Кабинет исполнителя'), findsOneWidget);
+    expect(find.text('Кабинет исполнителя'), findsNothing);
     final dashboard = tester.widget<RefreshIndicator>(
       find.byType(RefreshIndicator),
     );
