@@ -12,6 +12,10 @@ class WorkerQuickStartGuide extends StatelessWidget {
   static const actions = [
     GuideAction(
       icon: Icons.person_outline,
+      picture: GuidePicture.profile,
+      summary:
+          'Проверьте ФИО, дату рождения и телефон. Укажите города работы через запятую. '
+          'В «Оснащении» отметьте ремни и инструменты. Нажмите «Сохранить профиль».',
       title: 'Заполнить профиль',
       preview: 'ФИО, телефон, города',
       instruction:
@@ -22,6 +26,11 @@ class WorkerQuickStartGuide extends StatelessWidget {
     ),
     GuideAction(
       icon: Icons.assignment_outlined,
+      picture: GuidePicture.documents,
+      summary:
+          'В разделе «Проверки» отправьте фото основного разворота паспорта. '
+          'Для проверки самозанятости (НПД) отдельно отправьте ИНН. '
+          'Оба статуса появятся в профиле.',
       title: 'Проверить документы',
       preview: 'Паспорт и ИНН',
       instruction:
@@ -31,6 +40,11 @@ class WorkerQuickStartGuide extends StatelessWidget {
     ),
     GuideAction(
       icon: Icons.work_outline,
+      picture: GuidePicture.orders,
+      summary:
+          'В «Доступных» проверьте условия и нажмите «Откликнуться на заказ». '
+          'Статус «Отклик на рассмотрении» появится в «Моих». '
+          'После назначения подтвердите выход и откройте чат заявки.',
       title: 'Найти заявку',
       preview: 'Работа и отклики',
       instruction:
@@ -42,6 +56,10 @@ class WorkerQuickStartGuide extends StatelessWidget {
     ),
     GuideAction(
       icon: Icons.schedule,
+      picture: GuidePicture.clock,
+      summary:
+          'Откройте «Учет рабочего времени» в своей заявке. Отметьте приход и уход '
+          'по инструкции. После приемки проверьте начисление в «Финансах».',
       title: 'Отметить смену',
       preview: 'Приход, уход, оплата',
       instruction:

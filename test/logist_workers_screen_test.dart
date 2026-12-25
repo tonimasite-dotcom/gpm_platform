@@ -132,29 +132,34 @@ void main() {
       await tester.tap(find.text('Как начать работу'));
       await tester.pumpAndSettle();
 
-      final publication = find.text(
-        companyLogist ? 'Найти заявку из TS' : 'Опубликовать заказ',
-      );
-      await tester.ensureVisible(publication);
-      await tester.tap(publication);
-      await tester.pumpAndSettle();
+      final first = companyLogist ? 'Заявка из TS' : 'Опубликовать заказ';
+      expect(find.text(first), findsOneWidget);
       expect(
-        find.textContaining('CRM ID в TS'),
+        find.textContaining('ID для CRM из профиля'),
         companyLogist ? findsOneWidget : findsNothing,
       );
       expect(
-        find.textContaining('заполните черновик'),
+        find.textContaining('Заполните черновик'),
         companyLogist ? findsNothing : findsOneWidget,
       );
-      await tester.tap(find.text('Понятно'));
+      for (final title in [
+        'Собрать команду',
+        'Проверить табель',
+        if (companyLogist) 'Проверить документы',
+        'Принять работу',
+      ]) {
+        final next = find.text('Далее');
+        await tester.ensureVisible(next);
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+        expect(find.text(title), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+      expect(find.textContaining('оценку каждому'), findsOneWidget);
+      expect(find.text('Готово').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Готово'));
       await tester.pumpAndSettle();
-      final acceptance = find.text('Принять работу');
-      await tester.ensureVisible(acceptance);
-      await tester.tap(acceptance);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('оцените каждого'), findsOneWidget);
-      await tester.tap(find.text('Понятно'));
-      await tester.pumpAndSettle();
+      expect(find.text('Принять работу'), findsNothing);
     }
   });
 
