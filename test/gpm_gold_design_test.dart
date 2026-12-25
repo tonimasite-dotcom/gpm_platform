@@ -112,6 +112,16 @@ void main() {
           theme.textTheme.labelLarge!.fontFamily,
         );
         final button = theme.filledButtonTheme.style!;
+        for (final style in [
+          button,
+          theme.outlinedButtonTheme.style!,
+          theme.elevatedButtonTheme.style!,
+          theme.textButtonTheme.style!,
+        ]) {
+          expect(style.minimumSize!.resolve({})!.height, 42);
+          expect(style.tapTargetSize, MaterialTapTargetSize.padded);
+          expect(style.visualDensity, VisualDensity.standard);
+        }
         final bg = button.backgroundColor!.resolve({});
         final fg = button.foregroundColor!.resolve({});
         expect(contrast(bg!, fg!), greaterThanOrEqualTo(4.5));
@@ -306,6 +316,15 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(find.text('Доступно к выводу'), findsOneWidget);
+          final payout = find.widgetWithText(FilledButton, 'Вывести деньги');
+          expect(tester.widget<FilledButton>(payout).onPressed, isNull);
+          expect(tester.getSize(payout).height, greaterThanOrEqualTo(48));
+          expect(find.text('Вывод средств скоро будет доступен'), findsOneWidget);
+          if (config.$3 == 1) {
+            final bar = find.byKey(const ValueKey('available-balance'));
+            expect(tester.getSize(bar).height, 42);
+            expect(tester.getSize(payout).height, 48);
+          }
           await captureGold(
             tester,
             key,
@@ -363,6 +382,31 @@ void main() {
             tester,
             key,
             'profile_${config.$1.toInt()}_${config.$3}',
+          );
+          final save = find.widgetWithText(FilledButton, 'Сохранить профиль');
+          final history = find.widgetWithText(
+            OutlinedButton,
+            'История оценок и обращения',
+          );
+          await tester.ensureVisible(save);
+          await tester.pumpAndSettle();
+          for (final action in [history, save]) {
+            expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
+            if (config.$3 == 1) {
+              expect(tester.getSize(action).height, 48);
+            }
+          }
+          expect(tester.getRect(history).bottom, lessThan(tester.getRect(save).top));
+          if (config.$3 == 1) {
+            final y = tester.getTopLeft(find.text('Рейтинг')).dy;
+            for (final caption in ['Успешно', 'Не справился']) {
+              expect(tester.getTopLeft(find.text(caption)).dy, closeTo(y, 1));
+            }
+          }
+          await captureGold(
+            tester,
+            key,
+            'profile_end_${config.$1.toInt()}_${config.$3}',
           );
           expect(tester.takeException(), isNull);
           await tester.tap(

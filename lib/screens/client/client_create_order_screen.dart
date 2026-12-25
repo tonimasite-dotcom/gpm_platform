@@ -863,15 +863,12 @@ class _ClientCreateOrderScreenState extends State<ClientCreateOrderScreen> {
                       recommendedPrice: _recommendedPrice,
                     ),
                   ],
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 12),
                   ElevatedButton(
                     onPressed:
                         _isLoading || _isProfileLoading || _profileError != null
                         ? null
                         : _submit,
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                    ),
                     child: _isLoading
                         ? const SizedBox(
                             height: 20,
@@ -881,10 +878,7 @@ class _ClientCreateOrderScreenState extends State<ClientCreateOrderScreen> {
                               color: Colors.white,
                             ),
                           )
-                        : Text(
-                            widget.submitText,
-                            style: const TextStyle(fontSize: 16),
-                          ),
+                        : Text(widget.submitText),
                   ),
                 ],
               ),

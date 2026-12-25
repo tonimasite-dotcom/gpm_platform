@@ -326,7 +326,7 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               FilledButton(
                 onPressed: _saveProfile,
                 child: const GpmButtonContent(

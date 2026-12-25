@@ -12,6 +12,7 @@ import '../../widgets/display_settings.dart';
 import '../../widgets/context_help.dart';
 import '../../widgets/passport_photo_guide.dart';
 import '../../utils/date_time_input_formatters.dart';
+import '../../widgets/metric_strip.dart';
 import '../../widgets/worker_rating.dart';
 import '../ratings/worker_rating_screen.dart';
 import 'worker_quick_start_guide.dart';
@@ -573,31 +574,28 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _MetricCard(
-                            label: 'Рейтинг',
-                            value: '${_asInt(_profile['rating'])}',
-                            color: Colors.blue,
-                          ),
+                    const SizedBox(height: 12),
+                    GpmMetricStrip(
+                      stats: [
+                        GpmMetric(
+                          icon: Icons.star_rounded,
+                          accent: const Color(0xFFCA8100),
+                          label: 'Рейтинг',
+                          value: '${_asInt(_profile['rating'])}',
+                          flex: 5,
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _MetricCard(
-                            label: 'Успешно',
-                            value: '${_asInt(_profile['success_requests'])}',
-                            color: Colors.green,
-                          ),
+                        GpmMetric(
+                          icon: Icons.check_circle_outline_rounded,
+                          accent: GpmColors.business,
+                          label: 'Успешно',
+                          value: '${_asInt(_profile['success_requests'])}',
+                          flex: 5,
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _MetricCard(
-                            label: 'Не справился',
-                            value: '${_asInt(_profile['fail_requests'])}',
-                            color: Colors.red,
-                          ),
+                        GpmMetric(
+                          icon: Icons.cancel_outlined,
+                          accent: GpmColors.redInk,
+                          label: 'Не справился',
+                          value: '${_asInt(_profile['fail_requests'])}',
                         ),
                       ],
                     ),
@@ -638,9 +636,12 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                           }
                         }
                       },
-                      child: const Text('История оценок и обращения'),
+                      child: const GpmButtonContent(
+                        icon: Icon(Icons.history_rounded),
+                        label: Text('История оценок и обращения'),
+                      ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 6),
                     FilledButton(
                       onPressed: _saving ? null : _save,
                       child: GpmButtonContent(
@@ -873,44 +874,6 @@ class _VerificationCard extends StatelessWidget {
               ),
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-class _MetricCard extends StatelessWidget {
-  final String label;
-  final String value;
-  final Color color;
-
-  const _MetricCard({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        children: [
-          Text(label, style: const TextStyle(fontSize: 12)),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(
-              color: color,
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
         ],
       ),
     );

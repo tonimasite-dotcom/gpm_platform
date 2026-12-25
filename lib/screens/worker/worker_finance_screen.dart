@@ -71,10 +71,6 @@ class _WorkerFinanceScreenState extends State<WorkerFinanceScreen> {
         }
 
         final data = snapshot.data ?? const <String, dynamic>{};
-        final controlHeight =
-            (56 * MediaQuery.textScalerOf(context).scale(26) / 26)
-                .clamp(56.0, double.infinity)
-                .toDouble();
         final transactions = (data['transactions'] as List? ?? const [])
             .whereType<Map>()
             .map(
@@ -101,7 +97,7 @@ class _WorkerFinanceScreenState extends State<WorkerFinanceScreen> {
               Container(
                 width: double.infinity,
                 margin: const EdgeInsets.all(14),
-                padding: const EdgeInsets.all(18),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
                 decoration: BoxDecoration(
                   color: GpmColors.surface,
                   borderRadius: BorderRadius.circular(16),
@@ -120,28 +116,42 @@ class _WorkerFinanceScreenState extends State<WorkerFinanceScreen> {
                       ),
                       topic: HelpTopics.workerFinance,
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 6),
                     Container(
-                      width: double.infinity,
-                      height: controlHeight,
-                      alignment: Alignment.centerRight,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      key: const ValueKey('available-balance'),
+                      constraints: const BoxConstraints(minHeight: 42),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: GpmColors.yellowSoft,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: GpmColors.softLine),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Text(
-                        '${_formatMoney(_asInt(data['available']))} ₽',
-                        textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          color: GpmColors.black,
-                          fontSize: 26,
-                          fontWeight: FontWeight.w900,
-                        ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.account_balance_wallet_outlined,
+                            color: GpmColors.yellowInk,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${_formatMoney(_asInt(data['available']))} ₽',
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(
+                                color: GpmColors.black,
+                                fontSize: 20,
+                                height: 1.25,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     _BreakdownRow(
                       label: 'На подтверждении',
                       value: '${_formatMoney(pendingAmount)} ₽',
@@ -156,25 +166,27 @@ class _WorkerFinanceScreenState extends State<WorkerFinanceScreen> {
                       label: 'Завершенных заказов',
                       value: '$completedCount',
                     ),
-                    const SizedBox(height: 14),
-                    SizedBox(
+                    const SizedBox(height: 8),
+                    const SizedBox(
                       width: double.infinity,
-                      height: controlHeight,
-                      child: const FilledButton(
+                      child: FilledButton(
                         onPressed: null,
                         child: Text('Вывести деньги'),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Вывод средств скоро будет доступен',
-                      style: TextStyle(color: GpmColors.graphite, fontSize: 12),
+                    const SizedBox(height: 4),
+                    const Center(
+                      child: Text(
+                        'Вывод средств скоро будет доступен',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: GpmColors.graphite, fontSize: 12),
+                      ),
                     ),
                   ],
                 ),
               ),
               const Padding(
-                padding: EdgeInsets.fromLTRB(14, 14, 14, 8),
+                padding: EdgeInsets.fromLTRB(14, 6, 14, 8),
                 child: Text(
                   'История начислений',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
@@ -205,26 +217,28 @@ class _BreakdownRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Expanded(
-          child: Text(label, style: const TextStyle(color: GpmColors.graphite)),
-        ),
-        const SizedBox(width: 12),
-        Padding(
-          // Align with the amount panel's 14 px inset and 1 px border.
-          padding: const EdgeInsets.only(right: 15),
-          child: Text(
-            value,
-            textAlign: TextAlign.right,
-            style: const TextStyle(
-              color: GpmColors.black,
-              fontWeight: FontWeight.w700,
+    return SizedBox(
+      width: double.infinity,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 2,
+          children: [
+            Text(label, style: const TextStyle(color: GpmColors.graphite)),
+            Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                color: GpmColors.black,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
