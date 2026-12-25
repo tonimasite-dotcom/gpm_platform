@@ -418,7 +418,7 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               OutlinedButton(
                 onPressed: _showSupportMessage,
                 child: const GpmButtonContent(
@@ -426,7 +426,7 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   label: Text('Обратиться в поддержку'),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
               FilledButton(
                 onPressed: _saveProfile,
                 child: const GpmButtonContent(

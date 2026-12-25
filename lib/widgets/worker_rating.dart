@@ -26,7 +26,12 @@ class WorkerRatingRules extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const ExpansionTile(
     tilePadding: EdgeInsets.zero,
-    title: Text('Как считается рейтинг'),
+    dense: true,
+    minTileHeight: 48,
+    title: Text(
+      'Как считается рейтинг',
+      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+    ),
     shape: Border(),
     collapsedShape: Border(),
     children: [

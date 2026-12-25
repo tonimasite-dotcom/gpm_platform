@@ -5,6 +5,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpm_platform/main.dart' as app;
+import 'package:gpm_platform/models/chat_models.dart';
+import 'package:gpm_platform/screens/logist/logist_home_screen.dart';
+import 'package:gpm_platform/services/chat_service.dart';
 import 'package:gpm_platform/services/gpm_api_service.dart';
 import 'package:gpm_platform/screens/worker/worker_home_screen.dart';
 import 'package:gpm_platform/screens/worker/worker_order_push_button.dart';
@@ -12,8 +15,12 @@ import 'package:gpm_platform/screens/worker/worker_referral_promo.dart';
 import 'package:gpm_platform/screens/worker/worker_shortcut_art.dart';
 import 'package:gpm_platform/theme/gpm_theme.dart';
 import 'package:gpm_platform/widgets/gpm_logo.dart';
+import 'package:gpm_platform/widgets/context_help.dart';
 import 'package:gpm_platform/widgets/adaptive_buttons.dart';
 import 'support/load_test_fonts.dart';
+import 'support/chat_review.dart';
+import 'package:gpm_platform/screens/client/client_home_screen.dart';
+import 'package:gpm_platform/widgets/gpm_line_icon.dart';
 import 'chat_threads_screen_test.dart' show ThreadsService;
 
 double contrast(Color first, Color second) {
@@ -36,7 +43,10 @@ class _DesignOrdersApi extends GpmApiService {
   @override
   Future<Map<String, dynamic>> getMyFinance() async => {
     'available': empty ? 0 : 12500,
-    'transactions': <Map<String, dynamic>>[],
+    'transactions': <Map<String, dynamic>>[
+      if (!empty)
+        {'title': 'Заявка № 018/26', 'amount': 12500, 'status': 'available'},
+    ],
   };
 
   @override
@@ -55,6 +65,9 @@ class _DesignOrdersApi extends GpmApiService {
     'phone': '+79000000000',
     'payout_method': 'card',
     'card_last4': '1234',
+    'rating': 9,
+    'success_requests': 8,
+    'fail_requests': 1,
     'cities': ['Санкт-Петербург'],
   };
   @override
@@ -79,6 +92,37 @@ class _DesignOrdersApi extends GpmApiService {
         ];
 }
 
+class _ChatDemoApi extends GpmApiService {
+  @override
+  Future<bool> isCompanyLogist() async => true;
+
+  final orders = [
+    for (final id in ['018/26', '017/26', '016/26', '015/26'])
+      <String, dynamic>{
+        'id': id,
+        'title': 'Заявка № $id',
+        'status': 'IN_PROCESS',
+        'assigned_worker_ids': [GpmApiService.demoWorkerId],
+        'workers_count': 1,
+        'created_at': DateTime.now().subtract(const Duration(hours: 2)).toIso8601String(),
+        'scheduled_at': DateTime.now().toIso8601String(),
+        'address': 'Тестовый склад',
+        'city': 'Москва',
+        'hours': 4,
+      },
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>> getOrders() async => orders;
+
+  @override
+  Future<List<Map<String, dynamic>>> getOrdersForWorker(String workerId) async => orders;
+
+  @override
+  Future<Map<String, dynamic>?> getOrderById(String leadId) async =>
+      orders.firstWhere((order) => order['id'] == leadId);
+}
+
 Future<void> captureGold(
   WidgetTester tester,
   GlobalKey key,
@@ -98,6 +142,233 @@ Future<void> captureGold(
 
 void main() {
   setUpAll(loadMobileTestFonts);
+
+  for (final (role, width, height, suffix) in [
+    (ChatRole.worker, 360.0, 800.0, 'mobile'),
+    (ChatRole.worker, 1280.0, 820.0, 'desktop'),
+    (ChatRole.logist, 360.0, 800.0, 'logist'),
+    (ChatRole.client, 360.0, 800.0, 'client'),
+  ]) {
+    testWidgets('mint list and conversation with navigation $suffix', (tester) async {
+      tester.view.physicalSize = Size(width, height);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
+      final api = _ChatDemoApi();
+      api.orders.first['title'] = 'Склад на Южной';
+      app.gpmApi = api;
+      app.chatService = ChatReview(role);
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: buildGpmTheme(),
+            home: Scaffold(
+              body: Column(
+                children: [
+                  app.GpmHeader(
+                    menu: OrderPushBell(
+                      subscribed: false, assignmentOwner: role != ChatRole.worker, onPressed: () {},
+                    ),
+                    onSignOut: () {},
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1120),
+                        child: switch (role) {
+                          ChatRole.client => const ClientHomeScreen(),
+                          ChatRole.logist => const LogistHomeScreen(),
+                          _ => const WorkerHomeScreen(),
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() => precacheImage(
+        const AssetImage('assets/images/gpm_logo.png'),
+        tester.element(find.byType(GpmLogoImage)),
+      ));
+      await tester.pumpAndSettle();
+      final nav = find.byType(BottomNavigationBar);
+      await tester.tap(find.descendant(of: nav, matching: find.text('Чаты')));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: nav, matching: find.byType(GpmLineIcon)),
+          findsNWidgets(role == ChatRole.client ? 4 : 5));
+      expect(find.text('Непрочитанные · 2'), findsOneWidget);
+      expect(find.byTooltip('Отправить сообщение'), findsNothing);
+      if (width == 360) {
+        for (final size in [320.0, 360.0]) {
+          tester.view.physicalSize = Size(size, height);
+          await tester.pumpAndSettle();
+          if (size == 320) {
+            await captureGold(tester, key, 'chat_narrow_$suffix');
+          }
+          final texts = find.descendant(of: nav, matching: find.byType(RichText));
+          for (final label in tester.renderObjectList<RenderParagraph>(texts)) {
+            expect(label.didExceedMaxLines, isFalse, reason: '$size ${label.text.toPlainText()}');
+          }
+          expect(tester.takeException(), isNull);
+        }
+      }
+      await captureGold(tester, key, 'chat_list_$suffix');
+      await tester.tap(find.text('Заявка № 018/26'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Участники'), findsOneWidget);
+      expect(find.text('Я у входа. Какой номер ворот?'), findsOneWidget);
+      expect(find.byTooltip('Поддержка'), role == ChatRole.logist ? findsNothing : findsOneWidget);
+      await captureGold(tester, key, 'chat_room_$suffix');
+      final desktop = width >= 960;
+      expect(find.text('Заявка № 017/26'), desktop ? findsOneWidget : findsNothing);
+      if (desktop) {
+        final field = find.byType(TextField).last;
+        await tester.enterText(field, 'Для первой заявки');
+        await tester.tap(find.text('Заявка № 017/26'));
+        await tester.pumpAndSettle();
+        expect(find.text('Для первой заявки'), findsNothing);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(find.text('Непрочитанные · 1'), findsOneWidget);
+        await tester.tap(find.text('Заявка № 018/26'));
+        await tester.pumpAndSettle();
+        expect(find.text('Для первой заявки'), findsOneWidget);
+        await tester.tap(find.byTooltip('К списку чатов'));
+      } else {
+        await tester.tap(find.byTooltip('Участники'));
+        await tester.pumpAndSettle();
+        expect(find.text('Старший бригады'), findsOneWidget);
+        final person = find.descendant(of: find.byType(Drawer), matching: find.text('Анна'));
+        expect(DefaultTextStyle.of(tester.element(person)).style.fontFamily, 'Manrope');
+        if (role == ChatRole.worker) {
+          await captureGold(tester, key, 'chat_people_mobile');
+        }
+        Navigator.of(tester.element(find.text('Участники'))).pop();
+        await tester.pumpAndSettle();
+        await tester.pageBack();
+      }
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Отправить сообщение'), findsNothing);
+      expect(find.text('Заявка № 018/26'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('demo chat separates support from replies and reads', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
+    final api = _ChatDemoApi();
+    app.gpmApi = api;
+    final service = ChatService();
+    app.chatService = service;
+    final threads = await service.getThreadsForRole(
+      role: ChatRole.worker, orders: api.orders,
+    );
+    for (final (index, line) in [
+      'Я у входа. Какой номер ворот?',
+      'Машина у второго входа',
+      'Встречаемся в 12, все в силе',
+      'Разгрузку закончили',
+    ].indexed) {
+      final id = threads.firstWhere((t) => t.orderId == api.orders[index]['id']).id;
+      await service.sendMessage(
+        threadId: id,
+        senderRole: index == 0 ? ChatRole.worker : ChatRole.logist,
+        senderName: index == 0 ? 'Иван Петров' : 'Анна',
+        text: line,
+      );
+    }
+    final key = GlobalKey();
+    Future<void> showChats(bool logist) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: buildGpmTheme(),
+            home: Scaffold(
+              body: Column(
+                children: [
+                  app.GpmHeader(
+                    menu: OrderPushBell(
+                      subscribed: false, assignmentOwner: logist, onPressed: () {},
+                    ),
+                    onSignOut: () {},
+                  ),
+                  Expanded(
+                    child: logist ? const LogistHomeScreen() : const WorkerHomeScreen(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() => precacheImage(
+        const AssetImage('assets/images/gpm_logo.png'),
+        tester.element(find.byType(GpmLogoImage)),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Чаты'));
+      await tester.pumpAndSettle();
+      expect(find.text('Заявка № 018/26'), findsOneWidget);
+    }
+
+    await showChats(true);
+    expect(find.text('Нужна помощь'), findsNothing);
+    await captureGold(tester, key, 'ordinary_logist');
+    await showChats(false);
+    await tester.tap(find.text('Заявка № 018/26'));
+    await tester.pumpAndSettle();
+    await captureGold(tester, key, 'ask_worker');
+    await tester.tap(find.byTooltip('Поддержка'));
+    await tester.pumpAndSettle();
+    expect(find.text('Позвать логиста?'), findsOneWidget);
+    await captureGold(tester, key, 'ask_confirm');
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Поддержка'), findsOneWidget);
+    expect((await service.getConversation(threads.firstWhere((t) => t.orderId == '018/26').id))
+        .thread.requiresLogistAttention, isFalse);
+    await tester.tap(find.byTooltip('Поддержка'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Позвать логиста'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Поддержка'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Нужна помощь'), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await captureGold(tester, key, 'after_worker');
+    await showChats(true);
+    expect(find.text('Нужна помощь'), findsOneWidget);
+    expect(find.text('Я у входа. Какой номер ворот?'), findsOneWidget);
+    await captureGold(tester, key, 'help_logist');
+    await tester.tap(find.text('Заявка № 018/26'));
+    await tester.pumpAndSettle();
+    await captureGold(tester, key, 'close_logist');
+    await tester.tap(find.text('Закрыть запрос помощи'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Нужна помощь'), findsNothing);
+    expect(find.text('Я у входа. Какой номер ворот?'), findsOneWidget);
+    await captureGold(tester, key, 'closed_logist');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   for (final audience in GpmAudience.values) {
     test(
       'enabled controls and selected text remain readable for ${audience.name}',
@@ -112,6 +383,16 @@ void main() {
           theme.textTheme.labelLarge!.fontFamily,
         );
         final button = theme.filledButtonTheme.style!;
+        for (final style in [
+          button,
+          theme.outlinedButtonTheme.style!,
+          theme.elevatedButtonTheme.style!,
+          theme.textButtonTheme.style!,
+        ]) {
+          expect(style.minimumSize!.resolve({})!.height, 42);
+          expect(style.tapTargetSize, MaterialTapTargetSize.padded);
+          expect(style.visualDensity, VisualDensity.standard);
+        }
         final bg = button.backgroundColor!.resolve({});
         final fg = button.foregroundColor!.resolve({});
         expect(contrast(bg!, fg!), greaterThanOrEqualTo(4.5));
@@ -305,7 +586,19 @@ void main() {
             find.descendant(of: nav, matching: find.text('Финансы')),
           );
           await tester.pumpAndSettle();
-          expect(find.text('Доступно к выводу'), findsOneWidget);
+          expect(
+            find.widgetWithText(HelpLabel, 'Доступно к выводу'),
+            findsOneWidget,
+          );
+          final payout = find.widgetWithText(FilledButton, 'Вывести деньги');
+          expect(tester.widget<FilledButton>(payout).onPressed, isNull);
+          expect(tester.getSize(payout).height, greaterThanOrEqualTo(48));
+          expect(find.text('Вывод средств скоро будет доступен'), findsOneWidget);
+          if (config.$3 == 1) {
+            final bar = find.byKey(const ValueKey('available-balance'));
+            expect(tester.getSize(bar).height, 42);
+            expect(tester.getSize(payout).height, 48);
+          }
           await captureGold(
             tester,
             key,
@@ -319,9 +612,11 @@ void main() {
           expect(find.text('Поиск по всем чатам'), findsOneWidget);
           if (config.$1 > 1000) {
             expect(
-              tester.getSize(find.byType(TextField)).width,
+              tester.getSize(find.byKey(const ValueKey('chats-split-view'))).width,
               greaterThan(1050),
             );
+            expect(tester.getSize(find.byType(TextField)).width, greaterThan(340));
+            expect(find.text('Выберите чат'), findsOneWidget);
           }
           await captureGold(
             tester,
@@ -363,6 +658,31 @@ void main() {
             tester,
             key,
             'profile_${config.$1.toInt()}_${config.$3}',
+          );
+          final save = find.widgetWithText(FilledButton, 'Сохранить профиль');
+          final history = find.widgetWithText(
+            OutlinedButton,
+            'История оценок и обращения',
+          );
+          await tester.ensureVisible(save);
+          await tester.pumpAndSettle();
+          for (final action in [history, save]) {
+            expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
+            if (config.$3 == 1) {
+              expect(tester.getSize(action).height, 48);
+            }
+          }
+          expect(tester.getRect(history).bottom, lessThan(tester.getRect(save).top));
+          if (config.$3 == 1) {
+            final y = tester.getTopLeft(find.text('Рейтинг')).dy;
+            for (final caption in ['Успешно', 'Не справился']) {
+              expect(tester.getTopLeft(find.text(caption)).dy, closeTo(y, 1));
+            }
+          }
+          await captureGold(
+            tester,
+            key,
+            'profile_end_${config.$1.toInt()}_${config.$3}',
           );
           expect(tester.takeException(), isNull);
           await tester.tap(

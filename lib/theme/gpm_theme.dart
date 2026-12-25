@@ -42,6 +42,17 @@ ThemeData buildGpmTheme({GpmAudience audience = GpmAudience.personal}) {
   final ink = isBusiness ? GpmColors.business : GpmColors.graphite;
   final focus = isBusiness ? GpmColors.business : GpmColors.yellowInk;
   final soft = isBusiness ? GpmColors.businessSoft : GpmColors.yellowSoft;
+  // The colored surface is compact. Padding outside it keeps a 48 px target.
+  const buttonSize = Size(48, 42);
+  const buttonInsets = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
+  const buttonShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(12)),
+  );
+  const buttonText = TextStyle(
+    fontFamily: 'Manrope',
+    fontSize: 15,
+    fontWeight: FontWeight.w700,
+  );
   final colorScheme = ColorScheme.fromSeed(
     seedColor: brand,
     primary: brand,
@@ -125,53 +136,50 @@ ThemeData buildGpmTheme({GpmAudience audience = GpmAudience.personal}) {
         elevation: 0,
         backgroundColor: action,
         foregroundColor: actionInk,
-        minimumSize: const Size(48, 56),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle: const TextStyle(
-          fontFamily: 'Manrope',
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-        ),
+        minimumSize: buttonSize,
+        tapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: VisualDensity.standard,
+        iconSize: 19,
+        padding: buttonInsets,
+        shape: buttonShape,
+        textStyle: buttonText,
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: action,
         foregroundColor: actionInk,
-        minimumSize: const Size(48, 56),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle: const TextStyle(
-          fontFamily: 'Manrope',
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-        ),
+        minimumSize: buttonSize,
+        tapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: VisualDensity.standard,
+        iconSize: 19,
+        padding: buttonInsets,
+        shape: buttonShape,
+        textStyle: buttonText,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: ink,
         side: const BorderSide(color: GpmColors.line),
-        minimumSize: const Size(48, 56),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle: const TextStyle(
-          fontFamily: 'Manrope',
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-        ),
+        minimumSize: buttonSize,
+        tapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: VisualDensity.standard,
+        iconSize: 19,
+        padding: buttonInsets,
+        shape: buttonShape,
+        textStyle: buttonText,
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: ink,
-        minimumSize: const Size(48, 48),
-        textStyle: const TextStyle(
-          fontFamily: 'Manrope',
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-        ),
+        minimumSize: buttonSize,
+        padding: buttonInsets,
+        tapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: VisualDensity.standard,
+        iconSize: 19,
+        textStyle: buttonText,
       ),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(

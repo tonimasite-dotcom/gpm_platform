@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../widgets/gpm_bottom_navigation_bar.dart';
+import '../../widgets/gpm_line_icon.dart';
 import '../../models/chat_models.dart';
 import '../chats/chat_threads_screen.dart';
 import 'worker_dashboard_screen.dart';
@@ -62,20 +63,20 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
             icon: Badge.count(
               count: _pendingChanges,
               isLabelVisible: _pendingChanges > 0,
-              child: const Icon(Icons.list_alt),
+              child: const GpmLineIcon(GpmGlyph.orders),
             ),
             label: 'Заявки',
           ),
-          const BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Главная'),
+          const BottomNavigationBarItem(icon: GpmLineIcon(GpmGlyph.home), label: 'Главная'),
           const BottomNavigationBarItem(
-            icon: Icon(Icons.forum_outlined),
+            icon: GpmLineIcon(GpmGlyph.messages),
             label: 'Чаты',
           ),
           const BottomNavigationBarItem(
-            icon: Icon(Icons.account_balance_wallet),
+            icon: GpmLineIcon(GpmGlyph.wallet),
             label: 'Финансы',
           ),
-          const BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Профиль'),
+          const BottomNavigationBarItem(icon: GpmLineIcon(GpmGlyph.profile), label: 'Профиль'),
         ],
       ),
     );

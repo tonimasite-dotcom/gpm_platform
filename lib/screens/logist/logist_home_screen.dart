@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../main.dart' show gpmApi;
 import '../../widgets/gpm_bottom_navigation_bar.dart';
+import '../../widgets/gpm_line_icon.dart';
 import '../../models/chat_models.dart';
 import '../chats/chat_threads_screen.dart';
 import 'logist_orders_screen.dart';
@@ -77,22 +78,22 @@ class _LogistHomeScreenState extends State<LogistHomeScreen> {
           final visibleTabs = [0, if (snapshot.data == true) 1, 2, 3, 4];
           const items = [
             BottomNavigationBarItem(
-              icon: Icon(Icons.assignment),
+              icon: GpmLineIcon(GpmGlyph.orders),
               label: 'Заказы',
             ),
             BottomNavigationBarItem(
-              icon: Icon(Icons.people_outline),
+              icon: GpmLineIcon(GpmGlyph.team),
               label: 'Исполнители',
             ),
             BottomNavigationBarItem(
-              icon: Icon(Icons.forum_outlined),
+              icon: GpmLineIcon(GpmGlyph.messages),
               label: 'Чаты',
             ),
             BottomNavigationBarItem(
-              icon: Icon(Icons.analytics),
+              icon: GpmLineIcon(GpmGlyph.analytics),
               label: 'Аналитика',
             ),
-            BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Профиль'),
+            BottomNavigationBarItem(icon: GpmLineIcon(GpmGlyph.profile), label: 'Профиль'),
           ];
           return GpmBottomNavigationBar(
             type: BottomNavigationBarType.fixed,

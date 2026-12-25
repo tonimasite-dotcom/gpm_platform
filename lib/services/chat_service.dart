@@ -97,11 +97,14 @@ class ChatService {
       final messages =
           _messages.where((item) => item.threadId == thread.id).toList()
             ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      final preview = messages.reversed
+          .where((m) => !m.isSystem || !m.id.startsWith('support-request-'))
+          .firstOrNull;
       final order = orders
           .where((item) => item['id'].toString() == thread.orderId)
           .firstOrNull;
       _threads[index] = thread.copyWith(
-        subtitle: messages.isEmpty ? thread.subtitle : messages.last.text,
+        subtitle: preview?.text ?? thread.subtitle,
         isArchived: order == null
             ? thread.isArchived
             : const {'CONVERTED', 'JUNK'}.contains(order['status']),
@@ -126,7 +129,8 @@ class ChatService {
         .toList();
 
     visibleThreads.sort((a, b) {
-      if (a.requiresLogistAttention != b.requiresLogistAttention) {
+      if (role == ChatRole.logist &&
+          a.requiresLogistAttention != b.requiresLogistAttention) {
         return a.requiresLogistAttention ? -1 : 1;
       }
       return b.updatedAt.compareTo(a.updatedAt);
@@ -192,13 +196,7 @@ class ChatService {
     );
     _messages.add(message);
 
-    _touchThread(
-      threadId,
-      updatedAt: now,
-      requiresLogistAttention:
-          senderRole != ChatRole.logist &&
-          _threadType(threadId) != ChatThreadType.clientWorker,
-    );
+    _touchThread(threadId, updatedAt: now);
     if (senderRole != ChatRole.logist) {
       final thread = _threads.firstWhere((thread) => thread.id == threadId);
       _touchThread(threadId, unreadCount: thread.unreadCount + 1);
@@ -217,17 +215,20 @@ class ChatService {
       return;
     }
     final sourceThread = await getThreadById(sourceThreadId);
-    if (sourceThread == null) return;
+    if (sourceThread == null ||
+        sourceThread.isArchived ||
+        sourceThread.requiresLogistAttention) {
+      return;
+    }
 
     final now = DateTime.now();
     _messages.add(
       ChatMessage(
-        id: 'msg-${now.microsecondsSinceEpoch}',
+        id: 'support-request-${now.microsecondsSinceEpoch}',
         threadId: sourceThread.id,
         senderRole: ChatRole.system,
         senderName: 'GPM',
-        text:
-            '$requesterName запросил подключение логиста. Переписка отмечена для проверки поддержки.',
+        text: '$requesterName запросил помощь логиста.',
         createdAt: now,
         isSystem: true,
       ),
@@ -457,14 +458,6 @@ class ChatService {
       return 'Заявка № $externalOrderId';
     }
     return order['title']?.toString() ?? 'Заказ № ${order['id']}';
-  }
-
-  ChatThreadType? _threadType(String threadId) {
-    try {
-      return _threads.firstWhere((thread) => thread.id == threadId).type;
-    } catch (_) {
-      return null;
-    }
   }
 
   void _touchThread(

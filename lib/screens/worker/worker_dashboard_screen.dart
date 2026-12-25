@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../main.dart' show gpmApi;
 import '../../services/gpm_api_service.dart';
 import '../../theme/gpm_theme.dart';
+import '../../widgets/metric_strip.dart';
 
 class WorkerDashboardScreen extends StatefulWidget {
   final VoidCallback? onOpenOrders;
@@ -143,154 +144,28 @@ class _DashboardSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final stats = [
-      _DashboardStat(
+      GpmMetric(
         icon: Icons.assignment_outlined,
         accent: GpmColors.redInk,
         label: 'Активные заявки',
         value: '$active',
       ),
-      _DashboardStat(
+      GpmMetric(
         icon: Icons.star_rounded,
         accent: const Color(0xFFCA8100),
+        flex: 4,
         label: 'Рейтинг',
         value: '$rating',
       ),
-      _DashboardStat(
+      GpmMetric(
         icon: Icons.account_balance_wallet_outlined,
         accent: GpmColors.business,
         label: 'Выплаты',
         value: '${_formatMoney(balance)} ₽',
       ),
     ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-        final width = constraints.maxWidth / scale;
-        // Keep large type and long amounts readable without clipping digits.
-        final stacked = width < 280 || (width < 440 && balance.abs() >= 100000);
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: GpmColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: GpmColors.softLine),
-          ),
-          child: stacked
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Column(
-                    children: [
-                      for (final (index, stat) in stats.indexed) ...[
-                        if (index > 0)
-                          const Divider(height: 1, color: GpmColors.softLine),
-                        stat.row(),
-                      ],
-                    ],
-                  ),
-                )
-              : Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final (index, stat) in stats.indexed) ...[
-                          if (index > 0)
-                            const VerticalDivider(
-                              width: 1,
-                              color: GpmColors.softLine,
-                            ),
-                          Expanded(
-                            flex: index == 1 ? 4 : 7,
-                            child: stat.column(),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-        );
-      },
-    );
+    return GpmMetricStrip(stats: stats, hasLongValue: balance.abs() >= 100000);
   }
-}
-
-class _DashboardStat {
-  const _DashboardStat({
-    required this.icon,
-    required this.accent,
-    required this.label,
-    required this.value,
-  });
-
-  final IconData icon;
-  final Color accent;
-  final String label;
-  final String value;
-
-  Widget get _icon => Icon(icon, color: accent, size: 18);
-
-  Widget get _number => Text(
-    value,
-    style: const TextStyle(
-      color: GpmColors.black,
-      fontSize: 18,
-      fontWeight: FontWeight.w800,
-      height: 1.2,
-    ),
-  );
-
-  Widget get _caption => Text(
-    label,
-    textAlign: TextAlign.center,
-    style: const TextStyle(
-      color: GpmColors.graphite,
-      fontSize: 12,
-      letterSpacing: 0,
-      fontWeight: FontWeight.w600,
-      height: 1.25,
-    ),
-  );
-
-  Widget column() => MergeSemantics(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _icon,
-              const SizedBox(width: 5),
-              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: _number)),
-            ],
-          ),
-          const SizedBox(height: 4),
-          _caption,
-        ],
-      ),
-    ),
-  );
-
-  Widget row() => MergeSemantics(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        children: [
-          _icon,
-          const SizedBox(width: 8),
-          Expanded(
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 4,
-              children: [_caption, _number],
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
 }
 
 class _DashboardError extends StatelessWidget {

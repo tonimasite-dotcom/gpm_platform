@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../widgets/gpm_bottom_navigation_bar.dart';
+import '../../widgets/gpm_line_icon.dart';
 import '../../models/chat_models.dart';
 import '../chats/chat_threads_screen.dart';
 import 'client_orders_screen.dart';
@@ -56,18 +57,18 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
         },
         items: const [
           BottomNavigationBarItem(
-            icon: Icon(Icons.list_alt),
+            icon: GpmLineIcon(GpmGlyph.orders),
             label: 'Мои заказы',
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.add_circle_outline),
+            icon: GpmLineIcon(GpmGlyph.create),
             label: 'Создать заказ',
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.forum_outlined),
+            icon: GpmLineIcon(GpmGlyph.messages),
             label: 'Чаты',
           ),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Профиль'),
+          BottomNavigationBarItem(icon: GpmLineIcon(GpmGlyph.profile), label: 'Профиль'),
         ],
       ),
     );

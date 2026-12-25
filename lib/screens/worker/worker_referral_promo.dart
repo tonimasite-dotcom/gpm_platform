@@ -300,11 +300,7 @@ class _TelegramContactButton extends StatelessWidget {
           foregroundColor: GpmColors.graphite,
           backgroundColor: const Color(0xFFF4FAFF),
           side: const BorderSide(color: Color(0xFFCEE6F7)),
-          minimumSize: const Size(48, 56),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           alignment: Alignment.center,
         ),
         child: Row(
@@ -316,8 +312,8 @@ class _TelegramContactButton extends StatelessWidget {
                 shape: BoxShape.circle,
               ),
               child: Padding(
-                padding: EdgeInsets.all(9),
-                child: Icon(Icons.telegram, color: Color(0xFF229ED9), size: 24),
+                padding: EdgeInsets.all(6),
+                child: Icon(Icons.telegram, color: Color(0xFF229ED9), size: 20),
               ),
             ),
             const SizedBox(width: 12),

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// At large text sizes move the label below its icon instead of squeezing it.
+/// Wrap the label beside the icon. Keep very large text centered on its own line.
 class GpmButtonContent extends StatelessWidget {
   final Widget icon;
   final Widget label;
@@ -8,13 +8,26 @@ class GpmButtonContent extends StatelessWidget {
   const GpmButtonContent({super.key, required this.icon, required this.label});
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    alignment: WrapAlignment.center,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    spacing: 8,
-    runSpacing: 4,
-    children: [icon, label],
-  );
+  Widget build(BuildContext context) {
+    final text = DefaultTextStyle.merge(textAlign: TextAlign.center, child: label);
+    if (MediaQuery.textScalerOf(context).scale(15) > 20) {
+      return Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
+        children: [icon, text],
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        icon,
+        const SizedBox(width: 8),
+        Flexible(child: text),
+      ],
+    );
+  }
 }
 
 /// Keep readable button labels by moving whole actions onto separate rows.

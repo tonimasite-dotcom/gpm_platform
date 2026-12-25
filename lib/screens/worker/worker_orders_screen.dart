@@ -857,21 +857,18 @@ class _WorkerOrderDetailsScreenState extends State<WorkerOrderDetailsScreen> {
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: _primaryAction(canApply),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: isApplying
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(_primaryActionText(canApply)),
                 ),
-                child: isApplying
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Text(_primaryActionText(canApply)),
               ),
-            ),
           ],
         ),
       ),

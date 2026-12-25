@@ -35,6 +35,8 @@ class FakeChatService extends ChatService {
   List<ChatParticipant> participants = const [];
   bool failLoad = false;
   bool archived = false;
+  bool help = false;
+  bool legacy = false;
   int loads = 0;
   final requests = <String>[];
   Completer<ChatMessage>? sending;
@@ -52,7 +54,8 @@ class FakeChatService extends ChatService {
         title: 'Заявка № 001/26',
         subtitle: '',
         isArchived: archived,
-        requiresLogistAttention: false,
+        requiresLogistAttention: help,
+        hasLegacyAttention: legacy,
         updatedAt: DateTime(2026, 9, 8),
         participants: participants,
       ),
@@ -100,12 +103,12 @@ void main() {
     app.chatService = service;
   });
 
-  Future<void> open(WidgetTester tester) async {
+  Future<void> open(WidgetTester tester, [ChatRole role = ChatRole.worker]) async {
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: ChatConversationScreen(
           threadId: 'chat-001/26-workerLogist',
-          role: ChatRole.worker,
+          role: role,
         ),
       ),
     );
@@ -122,6 +125,30 @@ void main() {
     isLeader: true,
   );
   const logist = ChatParticipant(name: 'Тестовый логист', role: ChatRole.logist);
+
+  testWidgets('support needs a participant and only one action is shown', (tester) async {
+    await open(tester);
+    expect(find.byTooltip('Поддержка'), findsNothing);
+    await close(tester);
+    service.participants = const [logist, leader];
+    await open(tester);
+    expect(find.byTooltip('Поддержка'), findsOneWidget);
+    await close(tester);
+    service.help = true;
+    await open(tester);
+    expect(find.byTooltip('Поддержка'), findsNothing);
+    expect(find.text('Закрыть запрос помощи'), findsNothing);
+    await close(tester);
+    await open(tester, ChatRole.logist);
+    expect(find.text('Закрыть запрос помощи'), findsOneWidget);
+    await close(tester);
+    service.help = false;
+    service.legacy = true;
+    await open(tester, ChatRole.logist);
+    expect(find.text('Снять прежнюю отметку'), findsOneWidget);
+    expect(find.text('Закрыть запрос помощи'), findsNothing);
+    await close(tester);
+  });
 
   testWidgets('wide chat shows the roster to the left of the conversation', (
     tester,
@@ -195,7 +222,7 @@ void main() {
     await open(tester);
 
     expect(find.text('Тестовый старший'), findsNothing);
-    await tester.tap(find.text('Участники').hitTestable());
+    await tester.tap(find.byTooltip('Участники').hitTestable());
     await tester.pumpAndSettle();
     expect(find.text('Тестовый старший'), findsOneWidget);
     expect(find.text('Старший бригады'), findsOneWidget);
@@ -231,7 +258,7 @@ void main() {
       service.acknowledge();
       await tester.pumpAndSettle();
       expect(find.text('Первое сообщение'), findsOneWidget);
-      expect(find.text('Отправлено'), findsOneWidget);
+      expect(find.byTooltip('Отправлено'), findsOneWidget);
       expect(find.text('Следующий черновик'), findsOneWidget);
       expect(service.loads, 1);
       await close(tester);
