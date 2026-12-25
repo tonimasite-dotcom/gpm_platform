@@ -13,6 +13,7 @@ import 'package:gpm_platform/theme/gpm_theme.dart';
 import 'package:gpm_platform/widgets/gpm_logo.dart';
 import 'package:gpm_platform/widgets/adaptive_buttons.dart';
 import 'support/load_test_fonts.dart';
+import 'support/shortcut_study.dart';
 import 'chat_threads_screen_test.dart' show ThreadsService;
 
 double contrast(Color first, Color second) {
@@ -73,6 +74,7 @@ Future<void> captureGold(
 
 void main() {
   setUpAll(loadMobileTestFonts);
+  registerShortcutStudy();
   for (final audience in GpmAudience.values) {
     test(
       'enabled controls and selected text remain readable for ${audience.name}',
