@@ -8,6 +8,7 @@ import '../../services/gpm_api_service.dart';
 import '../../theme/gpm_theme.dart';
 import 'chat_conversation_screen.dart';
 import 'chat_style.dart';
+import '../../widgets/gpm_line_icon.dart';
 
 class ChatThreadsScreen extends StatefulWidget {
   final ChatRole role;
@@ -122,7 +123,7 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
         final split = bounds.maxWidth >= 960;
         final selected = _selectedId;
         final inbox = _inbox(context, threads, visible, split);
-        if (selected == null) {
+        if (!split && selected == null) {
           return Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1120),
@@ -136,21 +137,24 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1360),
             child: Row(
+              key: const ValueKey('chats-split-view'),
               children: [
                 if (split) ...[
                   SizedBox(width: 380, child: inbox),
                   const VerticalDivider(width: 1, color: ChatColors.line),
                 ],
                 Expanded(
-                  child: ChatConversationScreen(
-                    key: ValueKey(selected),
-                    role: widget.role,
-                    threadId: selected,
-                    onClose: () {
-                      setState(() => _selectedId = null);
-                      _refresh();
-                    },
-                  ),
+                  child: selected == null
+                      ? const _ChooseThread()
+                      : ChatConversationScreen(
+                          key: ValueKey(selected),
+                          role: widget.role,
+                          threadId: selected,
+                          onClose: () {
+                            setState(() => _selectedId = null);
+                            _refresh();
+                          },
+                        ),
                 ),
               ],
             ),
@@ -381,6 +385,41 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
   }
 }
 
+class _ChooseThread extends StatelessWidget {
+  const _ChooseThread();
+
+  @override
+  Widget build(BuildContext context) => const ChatBackdrop(
+    child: Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(
+              radius: 36,
+              backgroundColor: Colors.white,
+              child: GpmLineIcon(GpmGlyph.messages, size: 33, color: ChatColors.teal),
+            ),
+            SizedBox(height: 14),
+            Text(
+              'Выберите чат',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: ChatColors.ink),
+            ),
+            SizedBox(height: 4),
+            Text(
+              'Здесь появится переписка по заявке',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, color: ChatColors.muted),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 enum _ThreadFilter {
   active('Активные'),
   unread('Непрочитанные'),
@@ -449,7 +488,7 @@ class _ThreadRow extends StatelessWidget {
                         Expanded(
                           child: Text(
                             thread.title,
-                            maxLines: 1,
+                            maxLines: MediaQuery.textScalerOf(context).scale(14) > 18 ? 3 : 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: ChatColors.ink,

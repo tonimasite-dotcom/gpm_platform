@@ -299,7 +299,9 @@ class _ChatConversationScreenState extends State<ChatConversationScreen>
       ),
     );
     if (!mounted || confirm != true || !_sameSession ||
-        _data == null || !_canRequestSupport(_data!.thread)) return;
+        _data == null || !_canRequestSupport(_data!.thread)) {
+      return;
+    }
     await _performAction(
       () => chatService.requestLogistSupport(
         sourceThreadId: widget.threadId,
@@ -325,6 +327,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen>
       backgroundColor: ChatColors.room,
       endDrawer: !wide && hasParticipants
           ? Drawer(
+              backgroundColor: ChatColors.inbox,
+              surfaceTintColor: Colors.transparent,
               child: SafeArea(
                 child: _ChatParticipantsPanel(participants: participants),
               ),
@@ -681,9 +685,9 @@ class _ChatParticipantsPanel extends StatelessWidget {
                   margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: GpmColors.yellowSoft,
+                    color: ChatColors.selected,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: GpmColors.yellowLine),
+                    border: Border.all(color: const Color(0xffabdcd0)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -691,7 +695,7 @@ class _ChatParticipantsPanel extends StatelessWidget {
                       Text(
                         participant.roleLabel,
                         style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: GpmColors.yellowInk,
+                          color: ChatColors.teal,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -707,6 +711,11 @@ class _ChatParticipantsPanel extends StatelessWidget {
               }
               return ListTile(
                 dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                titleTextStyle: const TextStyle(
+                  color: ChatColors.ink, fontSize: 14, fontWeight: FontWeight.w700,
+                ),
+                subtitleTextStyle: const TextStyle(color: ChatColors.muted, fontSize: 12),
                 title: Text(name.isEmpty ? participant.roleLabel : name),
                 subtitle: name.isEmpty ? null : Text(participant.roleLabel),
               );
@@ -1273,7 +1282,7 @@ Color _orderStatusColor(dynamic status) {
   return switch (status?.toString()) {
     'NEW' => Colors.orange,
     'PROCESSED' => Colors.blue,
-    'IN_PROCESS' => Colors.green,
+    'IN_PROCESS' => ChatColors.teal,
     'DONE_PENDING' => Colors.deepOrange,
     'CONVERTED' => Colors.grey,
     'JUNK' => Colors.red,

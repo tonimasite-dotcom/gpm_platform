@@ -205,6 +205,17 @@ void main() {
           findsNWidgets(role == ChatRole.client ? 4 : 5));
       expect(find.text('Непрочитанные · 2'), findsOneWidget);
       expect(find.byTooltip('Отправить сообщение'), findsNothing);
+      if (width == 360) {
+        for (final size in [320.0, 360.0]) {
+          tester.view.physicalSize = Size(size, height);
+          await tester.pumpAndSettle();
+          final texts = find.descendant(of: nav, matching: find.byType(RichText));
+          for (final label in tester.renderObjectList<RenderParagraph>(texts)) {
+            expect(label.didExceedMaxLines, isFalse, reason: '$size ${label.text.toPlainText()}');
+          }
+          expect(tester.takeException(), isNull);
+        }
+      }
       await captureGold(tester, key, 'chat_list_$suffix');
       await tester.tap(find.text('Заявка № 018/26'));
       await tester.pumpAndSettle();
@@ -596,9 +607,11 @@ void main() {
           expect(find.text('Поиск по всем чатам'), findsOneWidget);
           if (config.$1 > 1000) {
             expect(
-              tester.getSize(find.byType(TextField)).width,
+              tester.getSize(find.byKey(const ValueKey('chats-split-view'))).width,
               greaterThan(1050),
             );
+            expect(tester.getSize(find.byType(TextField)).width, greaterThan(340));
+            expect(find.text('Выберите чат'), findsOneWidget);
           }
           await captureGold(
             tester,
