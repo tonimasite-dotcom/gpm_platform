@@ -1,0 +1,160 @@
+{
+  "repository": "tonimasite-dotcom/gpm_platform",
+  "as_of": "2026-12-25",
+  "main": "b9a5ed3bd43c59526e4426dbd0e2759d90f7f224",
+  "web": "b10cc535f144616d491772f26463db22d52f723a",
+  "api": "b9a5ed3bd43c59526e4426dbd0e2759d90f7f224",
+  "draft_95": "dacb58ac200e649a686ced5a7d5d2770051cf4b4",
+  "runs": [
+    {
+      "run": 51795321802,
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51795321802",
+      "jobs": [
+        {
+          "job": 160125882923,
+          "name": "backend",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "job": 160125883237,
+          "name": "flutter",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "run": 51795393506,
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51795393506",
+      "jobs": [
+        {
+          "job": 160126109475,
+          "name": "backend",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "job": 160126109702,
+          "name": "flutter",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "run": 51795603257,
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51795603257",
+      "jobs": [
+        {
+          "job": 160126791252,
+          "name": "backup",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "run": 51795962004,
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51795962004",
+      "jobs": [
+        {
+          "job": 160127952930,
+          "name": "Deploy backend",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "run": 51795913224,
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51795913224",
+      "jobs": [
+        {
+          "job": 160127787974,
+          "name": "build",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "job": 160128929000,
+          "name": "deploy",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "run": 51784543520,
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51784543520",
+      "jobs": [
+        {
+          "job": 160091529563,
+          "name": "Deploy frontend",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "run": 51792197996,
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51792197996",
+      "jobs": [
+        {
+          "job": 160115917576,
+          "name": "flutter",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "job": 160115917977,
+          "name": "backend",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "run": 51792201740,
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51792201740",
+      "jobs": [
+        {
+          "job": 160115933668,
+          "name": "design",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "run": 51784461408,
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51784461408",
+      "jobs": [
+        {
+          "job": 160091257270,
+          "name": "build",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "job": 160092605806,
+          "name": "deploy",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "run": 51767804296,
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51767804296",
+      "jobs": [
+        {
+          "job": 160037793309,
+          "name": "Deploy all",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ]
+}
