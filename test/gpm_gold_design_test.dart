@@ -215,6 +215,7 @@ void main() {
         final gift = illustration(true);
         expect(map.hitTestable(), findsOneWidget);
         expect(gift.hitTestable(), findsOneWidget);
+        expect(tester.getSize(map), tester.getSize(gift));
         final cta = find.byKey(const Key('worker_referral_promo_cta'));
         for (final (label, art) in [
           (find.text('Как начать работу'), map),
@@ -223,6 +224,7 @@ void main() {
         ]) {
           expect(tester.getRect(label).right, lessThanOrEqualTo(tester.getRect(art).left));
         }
+        expect(tester.getSize(cta).height, lessThanOrEqualTo(20 * config.$3));
         if (config.$3 == 2) {
           expect(tester.getRect(map).bottom, lessThan(tester.getRect(gift).top));
         } else {
@@ -252,10 +254,6 @@ void main() {
         expect(find.byType(OrderPushBell), findsOneWidget);
         expect(find.byTooltip('Выйти').hitTestable(), findsOneWidget);
         if (config.$3 == 1) {
-          expect(
-            tester.getSize(find.text('и получи 5 000 ₽')).height,
-            lessThanOrEqualTo(20),
-          );
           expect(
             tester.getCenter(guide).dy,
             closeTo(

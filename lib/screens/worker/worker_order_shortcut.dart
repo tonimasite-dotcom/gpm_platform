@@ -8,12 +8,14 @@ class WorkerOrderShortcut extends StatelessWidget {
     super.key,
     required this.title,
     required this.onTap,
+    required this.compactArt,
     this.reward,
     this.tapKey,
   });
 
   final String title;
   final VoidCallback onTap;
+  final bool compactArt;
   final Widget? reward;
   final Key? tapKey;
 
@@ -24,10 +26,9 @@ class WorkerOrderShortcut extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
-        final width = constraints.maxWidth / scale;
-        final tight = width < (bonus ? 178 : 140);
-        final wide = width >= 320;
-        final artWidth = tight ? 40.0 : WorkerShortcutPainter.viewBox.width;
+        final wide = constraints.maxWidth >= 320 * scale;
+        final artWidth =
+            compactArt ? 40.0 : WorkerShortcutPainter.viewBox.width;
         final type = TextStyle(
           fontFamily: 'Manrope',
           color: bonus ? const Color(0xFF152036) : const Color(0xFF006455),
@@ -67,7 +68,7 @@ class WorkerOrderShortcut extends StatelessWidget {
                   constraints: const BoxConstraints(minHeight: 56),
                   child: Padding(
                     padding: EdgeInsets.only(
-                      left: tight ? 9 : (wide ? 18 : 13),
+                      left: compactArt ? 9 : (wide ? 18 : 13),
                       right: wide ? 10 : 0,
                     ),
                     child: Row(

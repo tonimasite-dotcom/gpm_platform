@@ -63,21 +63,27 @@ class WorkerOrderShortcuts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final guide = WorkerOrderShortcut(
-      title: 'Как начать работу',
-      onTap: () => _openGuide(context),
-    );
-    final promo = WorkerReferralPromoCard(
-      onTap: () => showWorkerReferralPromo(context),
-    );
     return LayoutBuilder(
       builder: (context, constraints) {
-        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-        if (constraints.maxWidth < 296 * scale) {
+        final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+        final width = constraints.maxWidth / scale;
+        final stacked = width < 296;
+        // Reserve the same artwork size for both cards, even when stacked.
+        final compactArt = !stacked && width < 330;
+        final guide = WorkerOrderShortcut(
+          title: 'Как начать работу',
+          compactArt: compactArt,
+          onTap: () => _openGuide(context),
+        );
+        final promo = WorkerReferralPromoCard(
+          compactArt: compactArt,
+          onTap: () => showWorkerReferralPromo(context),
+        );
+        if (stacked) {
           return Column(children: [guide, const SizedBox(height: 6), promo]);
         }
         // Give the two-line offer a little more room on narrow phones.
-        final narrow = constraints.maxWidth < 420 * scale;
+        final narrow = width < 420;
         return Row(
           children: [
             Expanded(flex: narrow ? 44 : 1, child: guide),

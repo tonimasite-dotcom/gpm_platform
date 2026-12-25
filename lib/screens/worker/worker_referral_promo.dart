@@ -72,12 +72,19 @@ Future<void> showWorkerReferralPromo(BuildContext context) async {
 
 class WorkerReferralPromoCard extends StatelessWidget {
   final VoidCallback onTap;
-  const WorkerReferralPromoCard({required this.onTap, super.key});
+  final bool compactArt;
+
+  const WorkerReferralPromoCard({
+    required this.onTap,
+    this.compactArt = false,
+    super.key,
+  });
 
   @override
   Widget build(BuildContext context) => WorkerOrderShortcut(
     tapKey: const Key('worker_referral_promo_card'),
     title: 'Приведи друга',
+    compactArt: compactArt,
     onTap: onTap,
     reward: const Text.rich(
       TextSpan(
