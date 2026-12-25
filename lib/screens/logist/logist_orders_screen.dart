@@ -19,7 +19,6 @@ import '../attendance/order_attendance.dart';
 import 'worker_profile_review_screen.dart';
 import '../client/client_create_order_screen.dart';
 import '../orders/order_draft_edit_screen.dart';
-import '../worker/worker_order_push_button.dart';
 import '../../services/order_push_platform.dart';
 
 class LogistOrdersScreen extends StatefulWidget {
@@ -207,7 +206,6 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const WorkerOrderPushButton(assignmentOwner: true),
         FutureBuilder<bool>(
           future: _createOrderAccess,
           builder: (context, snapshot) {

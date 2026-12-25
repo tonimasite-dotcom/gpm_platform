@@ -15,8 +15,10 @@ class WorkerQuickStartGuide extends StatelessWidget {
       title: 'Заполнить профиль',
       preview: 'ФИО, телефон, города',
       instruction:
-          'Заполните основные данные, выберите города работы '
-          'и нажмите «Сохранить профиль».',
+          'Проверьте ФИО, дату рождения и рабочий телефон. '
+          'Перечислите города работы через запятую. В «Оснащении» '
+          'отметьте ремни и инструменты. Нажмите «Сохранить профиль». '
+          'Паспорт и ИНН отправляются отдельно в блоке «Проверки».',
     ),
     GuideAction(
       icon: Icons.assignment_outlined,
@@ -32,9 +34,11 @@ class WorkerQuickStartGuide extends StatelessWidget {
       title: 'Найти заявку',
       preview: 'Работа и отклики',
       instruction:
-          'В разделе «Заявки» откройте подходящую заявку и нажмите '
-          '«Откликнуться на заказ». После назначения откройте '
-          'чат заявки, чтобы связаться с ее участниками.',
+          'В «Доступных» проверьте время, адрес и условия. Если список '
+          'пуст, выберите «Все». Нажмите «Откликнуться на заказ».\n\n'
+          'Во вкладке «Мои» статус «Отклик на рассмотрении» сменится '
+          'на «Вы назначены», если отклик одобрят. Подтвердите выход '
+          'и откройте чат заявки. Завершенные заявки хранятся в «Истории».',
     ),
     GuideAction(
       icon: Icons.schedule,
@@ -70,14 +74,16 @@ class WorkerOrderShortcuts extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-        if (constraints.maxWidth < 292 * scale) {
+        if (constraints.maxWidth < 296 * scale) {
           return Column(children: [guide, const SizedBox(height: 6), promo]);
         }
+        // Give the two-line offer a little more room on narrow phones.
+        final narrow = constraints.maxWidth < 344 * scale;
         return Row(
           children: [
-            Expanded(child: guide),
+            Expanded(flex: narrow ? 7 : 1, child: guide),
             const SizedBox(width: 8),
-            Expanded(child: promo),
+            Expanded(flex: narrow ? 9 : 1, child: promo),
           ],
         );
       },

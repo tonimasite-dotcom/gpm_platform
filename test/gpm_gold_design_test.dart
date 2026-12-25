@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gpm_platform/main.dart' as app;
 import 'package:gpm_platform/services/gpm_api_service.dart';
 import 'package:gpm_platform/screens/worker/worker_home_screen.dart';
+import 'package:gpm_platform/screens/worker/worker_order_push_button.dart';
 import 'package:gpm_platform/screens/worker/worker_referral_promo.dart';
 import 'package:gpm_platform/theme/gpm_theme.dart';
 import 'package:gpm_platform/widgets/gpm_logo.dart';
@@ -109,6 +110,8 @@ void main() {
     );
   }
   for (final config in [
+    (320.0, 640.0, 1.0, true),
+    (360.0, 800.0, 1.0, true),
     (390.0, 844.0, 1.0, false),
     (1280.0, 800.0, 1.0, true),
     (1280.0, 800.0, 1.0, false),
@@ -134,27 +137,25 @@ void main() {
               debugShowCheckedModeBanner: false,
               theme: buildGpmTheme(),
               home: Scaffold(
-                appBar: AppBar(
-                  titleSpacing: 12,
-                  toolbarHeight: config.$3 > 1.4 ? 96 : 64,
-                  title: const Row(
-                    children: [
-                      GpmLogoImage(width: 104),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Chip(label: Text('Исполнитель')),
+                body: Column(
+                  children: [
+                    app.GpmHeader(
+                      menu: OrderPushBell(
+                        subscribed: !config.$4,
+                        assignmentOwner: false,
+                        onPressed: () {},
+                      ),
+                      onSignOut: () {},
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1120),
+                          child: const WorkerHomeScreen(),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                body: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1120),
-                    child: const WorkerHomeScreen(),
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -180,6 +181,13 @@ void main() {
             inInclusiveRange(48, 60),
           );
         }
+        if (config.$1 == 360) {
+          await tester.tap(find.text('Все'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('История'));
+          await tester.pumpAndSettle();
+          expect(find.text('История пуста'), findsOneWidget);
+        }
         await captureGold(
           tester,
           key,
@@ -187,8 +195,16 @@ void main() {
         );
         final guide = find.text('Как начать работу');
         expect(guide.hitTestable(), findsOneWidget);
-        expect(find.text('до 5 000 ₽').hitTestable(), findsOneWidget);
+        expect(find.text('и получи 5 000 ₽').hitTestable(), findsOneWidget);
+        expect(find.byIcon(Icons.help_outline_rounded), findsNothing);
+        expect(find.byType(WorkerOrderPushButton), findsNothing);
+        expect(find.byType(OrderPushBell), findsOneWidget);
+        expect(find.byTooltip('Выйти').hitTestable(), findsOneWidget);
         if (config.$3 == 1) {
+          expect(
+            tester.getSize(find.text('и получи 5 000 ₽')).height,
+            lessThanOrEqualTo(20),
+          );
           expect(
             tester.getCenter(guide).dy,
             closeTo(

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../main.dart' show gpmApi;
 import '../../services/order_push_platform.dart';
 import '../../services/assignment_push_api.dart';
+import '../../theme/gpm_theme.dart';
 
 class WorkerOrderPushButton extends StatefulWidget {
   const WorkerOrderPushButton({
@@ -33,6 +34,7 @@ class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
   }
 
   Future<void> _prepare() async {
+    final session = gpmApi.sessionRevision;
     try {
       final settings = widget.verification
           ? await gpmApi.getVerificationPushSettings()
@@ -40,9 +42,13 @@ class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
               ? await getAssignmentPushSettings(gpmApi)
               : await gpmApi.getOrderPushSettings();
       final publicKey = settings['public_key'];
-      if (publicKey is! String || !mounted) return;
+      if (publicKey is! String || !mounted || session != gpmApi.sessionRevision) {
+        return;
+      }
       final device = await prepareOrderPush(publicKey);
-      if (!mounted || device == 'unsupported') return;
+      if (!mounted || session != gpmApi.sessionRevision || device == 'unsupported') {
+        return;
+      }
       setState(() {
         _publicKey = publicKey;
         _enabled = settings['enabled'] == true && device == 'subscribed';
@@ -101,6 +107,13 @@ class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
   @override
   Widget build(BuildContext context) {
     if (_publicKey == null) return const SizedBox.shrink();
+    if (!widget.verification) {
+      return OrderPushBell(
+        subscribed: _enabled,
+        assignmentOwner: widget.assignmentOwner,
+        onPressed: _busy ? null : _toggle,
+      );
+    }
 
     return Align(
       alignment: Alignment.centerRight,
@@ -112,14 +125,79 @@ class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
             _enabled ? Icons.notifications_off_outlined : Icons.notifications_active_outlined,
           ),
           label: Text(
-            widget.verification
-                ? (_enabled ? 'Выключить уведомления о паспортах' : 'Включить уведомления о паспортах')
-                : widget.assignmentOwner
-                    ? (_enabled ? 'Выключить уведомления об отказах' : 'Включить уведомления об отказах')
-                    : (_enabled ? 'Выключить уведомления о заявках' : 'Включить уведомления о заявках'),
+            _enabled
+                ? 'Выключить уведомления о паспортах'
+                : 'Включить уведомления о паспортах',
           ),
         ),
       ),
+    );
+  }
+}
+
+/// One tap still starts the browser subscription directly from a user gesture.
+class OrderPushBell extends StatelessWidget {
+  const OrderPushBell({
+    super.key,
+    required this.subscribed,
+    required this.assignmentOwner,
+    required this.onPressed,
+  });
+
+  final bool subscribed;
+  final bool assignmentOwner;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final topic = assignmentOwner ? 'об отказах' : 'о заявках';
+    final action = subscribed
+        ? 'Выключить уведомления $topic'
+        : 'Включить уведомления $topic';
+    final status = subscribed ? 'Вкл' : 'Выкл';
+    final ink = subscribed ? GpmColors.business : GpmColors.graphite;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = MediaQuery.sizeOf(context).width < 600 ||
+            constraints.maxWidth < 24 * MediaQuery.textScalerOf(context).scale(14);
+        return Semantics(
+          label: 'Уведомления $topic',
+          toggled: subscribed,
+          hint: action,
+          child: Tooltip(
+            message: action,
+            excludeFromSemantics: true,
+            child: TextButton.icon(
+              onPressed: onPressed,
+              style: TextButton.styleFrom(
+                foregroundColor: ink,
+                backgroundColor: subscribed ? GpmColors.mint : GpmColors.page,
+                minimumSize: const Size(48, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                tapTargetSize: MaterialTapTargetSize.padded,
+                visualDensity: VisualDensity.standard,
+                textStyle: TextStyle(
+                  fontFamily: 'Manrope',
+                  fontWeight: FontWeight.w700,
+                  fontSize: compact ? 12 : 14,
+                ),
+              ),
+              icon: onPressed == null
+                  ? SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: ink),
+                    )
+                  : Icon(
+                      subscribed
+                          ? Icons.notifications_active_outlined
+                          : Icons.notifications_off_outlined,
+                      size: 21,
+                    ),
+              label: ExcludeSemantics(child: Text(compact ? status : action)),
+            ),
+          ),
+        );
+      },
     );
   }
 }

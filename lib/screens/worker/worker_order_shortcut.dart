@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/gpm_theme.dart';
 
-/// Two equal tap targets on the first screen. Labels can wrap at any scale.
+/// The guide and offer share the same tap target style at every text scale.
 class WorkerOrderShortcut extends StatelessWidget {
   const WorkerOrderShortcut({
     super.key,
@@ -46,7 +46,7 @@ class WorkerOrderShortcut extends StatelessWidget {
               constraints: const BoxConstraints(minHeight: 52),
               child: Padding(
                 padding: EdgeInsets.symmetric(
-                  horizontal: tight ? 9 : 14,
+                  horizontal: tight ? 6 : 14,
                   vertical: 8,
                 ),
                 child: Row(
@@ -61,7 +61,7 @@ class WorkerOrderShortcut extends StatelessWidget {
                         child: Icon(icon, size: tight ? 18 : 20, color: accent),
                       ),
                     ),
-                    SizedBox(width: tight ? 7 : 10),
+                    SizedBox(width: tight ? 6 : 10),
                     Expanded(
                       child: Wrap(
                         spacing: 10,

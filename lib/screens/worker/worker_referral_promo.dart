@@ -4,7 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../theme/gpm_theme.dart';
 import 'worker_order_shortcut.dart';
 
-const _referralTitle = 'Приведи друга - получи бонус от 3500 до 5000 рублей!';
+const _referralTitle = 'Приведи друга и получи бонус';
 
 const _dialogBreakpoint = 600.0;
 const _promoBackground = GpmColors.surface;
@@ -80,13 +80,13 @@ class WorkerReferralPromoCard extends StatelessWidget {
     icon: Icons.card_giftcard,
     title: 'Приведи друга',
     onTap: onTap,
-    reward: const Text(
-      'до 5 000 ₽',
-      key: Key('worker_referral_promo_cta'),
+    reward: Text(
+      'и получи 5 000 ₽',
+      key: const Key('worker_referral_promo_cta'),
       style: TextStyle(
         color: GpmColors.redInk,
         fontWeight: FontWeight.w800,
-        fontSize: 14,
+        fontSize: MediaQuery.sizeOf(context).width >= 600 ? 15 : 13,
         height: 1.2,
       ),
     ),
@@ -163,8 +163,8 @@ class _ReferralDetails extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 const Text(
-                  'Друг выходит на работу в Джи Пи Эм. '
-                  'Он получает работу, вы — бонус за его смены.',
+                  'Сумма зависит от того, сколько смен друг отработал '
+                  'в Джи Пи Эм.',
                   style: TextStyle(
                     color: GpmColors.graphite,
                     fontSize: 13,

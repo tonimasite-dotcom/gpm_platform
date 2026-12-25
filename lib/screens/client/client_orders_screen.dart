@@ -11,7 +11,6 @@ import '../../utils/client_order_sort.dart';
 import '../orders/client_order_sort_sheet.dart';
 import '../attendance/order_attendance.dart';
 import '../orders/order_draft_edit_screen.dart';
-import '../worker/worker_order_push_button.dart';
 import '../../services/order_push_platform.dart';
 
 Map<String, dynamic> _applicationWorker(Map<String, dynamic> application) {
@@ -94,21 +93,13 @@ class _ClientOrdersScreenState extends State<ClientOrdersScreen> {
         );
 
         if (orders.isEmpty) {
-          return const Column(
-            children: [
-              WorkerOrderPushButton(assignmentOwner: true),
-              Expanded(
-                child: Center(
-                  child: Text('У вас пока нет заказов.', textAlign: TextAlign.center),
-                ),
-              ),
-            ],
+          return const Center(
+            child: Text('У вас пока нет заказов.', textAlign: TextAlign.center),
           );
         }
 
         return Column(
           children: [
-            const WorkerOrderPushButton(assignmentOwner: true),
             Align(
               alignment: Alignment.centerRight,
               child: Padding(
