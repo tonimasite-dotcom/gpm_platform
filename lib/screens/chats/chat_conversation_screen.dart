@@ -274,7 +274,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen>
   Future<void> _requestSupport() => _performAction(
     () => chatService.requestLogistSupport(
       sourceThreadId: widget.threadId,
-      requesterName: _senderName,
+      requesterName: widget.role.label,
     ),
     success: 'Логисту отправлен запрос на подключение',
   );

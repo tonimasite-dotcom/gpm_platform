@@ -15,6 +15,7 @@ import 'package:gpm_platform/screens/worker/worker_referral_promo.dart';
 import 'package:gpm_platform/screens/worker/worker_shortcut_art.dart';
 import 'package:gpm_platform/theme/gpm_theme.dart';
 import 'package:gpm_platform/widgets/gpm_logo.dart';
+import 'package:gpm_platform/widgets/context_help.dart';
 import 'package:gpm_platform/widgets/adaptive_buttons.dart';
 import 'support/load_test_fonts.dart';
 import 'chat_threads_screen_test.dart' show ThreadsService;
@@ -213,9 +214,12 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Нужна помощь'), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     await captureGold(tester, key, 'after_worker');
     await showChats(true);
     expect(find.text('Нужна помощь'), findsOneWidget);
+    expect(find.text('Я у входа. Какой номер ворот?'), findsOneWidget);
     await captureGold(tester, key, 'help_logist');
     await tester.tap(find.text('Заявка № 018/26'));
     await tester.pumpAndSettle();
@@ -225,6 +229,7 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Нужна помощь'), findsNothing);
+    expect(find.text('Я у входа. Какой номер ворот?'), findsOneWidget);
     await captureGold(tester, key, 'closed_logist');
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -445,7 +450,10 @@ void main() {
             find.descendant(of: nav, matching: find.text('Финансы')),
           );
           await tester.pumpAndSettle();
-          expect(find.text('Доступно к выводу'), findsOneWidget);
+          expect(
+            find.widgetWithText(HelpLabel, 'Доступно к выводу'),
+            findsOneWidget,
+          );
           final payout = find.widgetWithText(FilledButton, 'Вывести деньги');
           expect(tester.widget<FilledButton>(payout).onPressed, isNull);
           expect(tester.getSize(payout).height, greaterThanOrEqualTo(48));

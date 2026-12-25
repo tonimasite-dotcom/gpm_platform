@@ -1390,6 +1390,7 @@ class ActiveApiTests(unittest.TestCase):
         self.assertTrue(api.list_account_chat_threads(logist)[0]["support_requested"])
         thread, messages = api.get_account_chat_messages(thread_id, logist)
         self.assertTrue(thread["support_requested"])
+        self.assertEqual(thread["subtitle"], "На месте")
         self.assertEqual(sum(m["is_system"] and "помощь" in m["text"] for m in messages), 1)
         self.assertEqual(api.list_account_chat_threads(logist)[0]["unread_count"], 0)
 

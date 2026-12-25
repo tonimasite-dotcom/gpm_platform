@@ -97,11 +97,14 @@ class ChatService {
       final messages =
           _messages.where((item) => item.threadId == thread.id).toList()
             ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      final preview = messages.reversed
+          .where((m) => !m.isSystem || !m.id.startsWith('support-request-'))
+          .firstOrNull;
       final order = orders
           .where((item) => item['id'].toString() == thread.orderId)
           .firstOrNull;
       _threads[index] = thread.copyWith(
-        subtitle: messages.isEmpty ? thread.subtitle : messages.last.text,
+        subtitle: preview?.text ?? thread.subtitle,
         isArchived: order == null
             ? thread.isArchived
             : const {'CONVERTED', 'JUNK'}.contains(order['status']),
@@ -221,7 +224,7 @@ class ChatService {
     final now = DateTime.now();
     _messages.add(
       ChatMessage(
-        id: 'msg-${now.microsecondsSinceEpoch}',
+        id: 'support-request-${now.microsecondsSinceEpoch}',
         threadId: sourceThread.id,
         senderRole: ChatRole.system,
         senderName: 'GPM',

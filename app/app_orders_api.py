@@ -6196,12 +6196,21 @@ def _serialize_chat_message(row: Any, account_id: str = "") -> dict[str, Any]:
 _SUPPORT_EVENT_PREFIX = "support-request-"
 
 
+def _is_support_event(message: Any) -> bool:
+    return bool(message[7]) and str(message[0]).startswith(_SUPPORT_EVENT_PREFIX)
+
+
 def _support_requested(row: Any, messages: list[Any]) -> bool:
     # Old flags also meant ordinary messages. Only a system event proves
     # someone asked for help. Reading or replying must not close a request.
-    return bool(row[4]) and any(
-        item[7] and str(item[0]).startswith(_SUPPORT_EVENT_PREFIX)
-        for item in reversed(messages)
+    return bool(row[4]) and any(_is_support_event(m) for m in reversed(messages))
+
+
+def _chat_preview(messages: list[Any], order: dict[str, Any]) -> str:
+    # Keep the actual question visible under the badge, even after resolution.
+    return next(
+        (str(m[5]) for m in reversed(messages) if not _is_support_event(m)),
+        str(order.get("city") or ""),
     )
 
 
@@ -6261,11 +6270,7 @@ def list_account_chat_threads(user: dict[str, Any]) -> list[dict[str, Any]]:
                     "order_id": str(row[1]),
                     "type": str(row[2]),
                     "title": _chat_thread_title(str(row[2]), order),
-                    "subtitle": (
-                        str(last_message[5])
-                        if last_message is not None
-                        else str(order.get("city") or "")
-                    ),
+                    "subtitle": _chat_preview(messages, order),
                     "is_archived": _is_chat_archived(row, order),
                     "requires_logist_attention": bool(row[4]),
                     "support_requested": _support_requested(row, messages),
@@ -6333,7 +6338,7 @@ def get_account_chat_messages(
         "order_id": str(row[1]),
         "type": str(row[2]),
         "title": _chat_thread_title(str(row[2]), order),
-        "subtitle": messages[-1]["text"] if messages else str(order.get("city") or ""),
+        "subtitle": _chat_preview(raw_messages, order),
         "is_archived": _is_chat_archived(row, order),
         "requires_logist_attention": bool(row[4]),
         "support_requested": _support_requested(row, raw_messages),
