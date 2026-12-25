@@ -49,7 +49,16 @@ void main() async {
     return;
   }
 
-  gpmApi = GpmApiService();
+  // Isolated UI review only. Never accept a configured backend in this build.
+  if (mode != 'demo' || apiUrl.isNotEmpty) {
+    runApp(const _ConfigurationErrorApp());
+    return;
+  }
+  final role = DevRole.values.firstWhere(
+    (r) => r.name == Uri.base.queryParameters['role'],
+    orElse: () => DevRole.logist,
+  );
+  gpmApi = _ProfileApi(role);
   bitrix24 = gpmApi;
   supabase = SupabaseCompatibilityLayer(gpmApi);
   chatService = ChatService(api: gpmApi);
@@ -184,7 +193,9 @@ class _DevRoleSwitcherState extends State<DevRoleSwitcher> {
       body: Column(
         children: [
           GpmHeader(
-            menu: gpmApi.requiresAuth
+            menu: gpmApi is _ProfileApi
+                ? _PreviewBell(_role)
+                : gpmApi.requiresAuth
                 ? WorkerOrderPushButton(
                     key: ValueKey(_role),
                     assignmentOwner: _role != DevRole.worker,
@@ -206,7 +217,11 @@ class _DevRoleSwitcherState extends State<DevRoleSwitcher> {
                           setState(() => _role = selection.first),
                     ),
                   ),
-            onSignOut: gpmApi.requiresAuth ? _signOut : null,
+            onSignOut: gpmApi is _ProfileApi
+                ? () => ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Это демо. Выберите роль над экраном приложения.')),
+                  )
+                : gpmApi.requiresAuth ? _signOut : null,
           ),
           Expanded(
             child: Center(
@@ -263,4 +278,160 @@ class GpmHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+// Synthetic data used only for the isolated interactive review.
+const _longName = 'Александров-Воскресенский Константин Александрович';
+
+class _ProfileApi extends GpmApiService {
+  _ProfileApi(this.role);
+  final DevRole role;
+
+  @override
+  bool get isApiMode => true;
+
+  @override
+  String get currentRole => role.name;
+
+  @override
+  Future<Map<String, dynamic>> getMyProfile() async => {
+    'display_name': switch (role) {
+      DevRole.worker => 'Иванов Максим Игоревич',
+      DevRole.logist => 'Петрова Анна Сергеевна',
+      DevRole.client => 'Соколов Павел Андреевич',
+    },
+    'phone': '+70000000001',
+    'email': 'demo@example.com',
+    'address': 'Москва, Тестовая улица, 12',
+    'contact': 'Павел',
+    'company': 'ООО «Демо»',
+    'date_birth': '21.03.1998',
+    'address_city': 'Москва',
+    'address_street': 'Тестовая улица',
+    'address_house': '12',
+    'address_apartment': '32',
+    'cities': ['Москва', 'Химки'],
+    'payout_method': 'card',
+    if (role == DevRole.logist) ...{
+      'is_gpm_company_logist': true,
+      'crm_logist_id': 42,
+      'is_gpm_admin': true,
+    },
+    ..._edits,
+  };
+
+  @override
+  Future<List<Map<String, dynamic>>> getOrders() async => [
+    if (role != DevRole.client)
+      {
+        'id': 'demo-filter',
+        'title': 'Разгрузка на складе',
+        'status': 'PROCESSED',
+        'city': 'Москва',
+        'address': 'Тестовая улица, 12',
+        'workers_count': 2,
+        'price_per_hour': 650,
+        'hours': 4,
+        'created_at': DateTime.now().toIso8601String(),
+        'scheduled_at': DateTime.now().toIso8601String(),
+      },
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>> getOrdersForWorker(String workerId) => getOrders();
+
+  @override
+  Future<List<Map<String, dynamic>>> getApplicationsForOrder(String orderId) async => [];
+
+  @override
+  Future<Map<String, dynamic>> getWorkerDirectory({
+    String query = '',
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    const names = [
+      'Иванов Максим Игоревич',
+      _longName,
+      'Карпова Анна Олеговна',
+      'Смирнов Артем Павлович',
+      'Лебедев Денис Романович',
+    ];
+    return {
+      'workers': [
+        for (final (i, name) in names.indexed)
+          if (name.toLowerCase().contains(query.toLowerCase()) ||
+              '+7 (000) 000-00-0$i'.contains(query) || 'demo-$i'.contains(query))
+            {
+              'id': 'demo-$i',
+              'display_name': name,
+              'phone_number': '+7 (000) 000-00-0$i',
+              'employment_type': i.isEven ? 'state' : 'contract',
+              'nationality': true,
+              'rating': 9 - i,
+              'success_requests': 10 - i,
+              'fail_requests': i.isEven ? 0 : 1,
+              'is_active': i != 4,
+            },
+      ],
+      'has_more': false,
+    };
+  }
+
+  final _edits = <String, dynamic>{};
+  @override
+  Future<Map<String, dynamic>> updateMyProfile(Map<String, dynamic> patch) {
+    _edits.addAll(patch);
+    return getMyProfile();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getWorkerVerificationQueue() async => [];
+
+  @override
+  Future<List<Map<String, dynamic>>> getAdminLogists() async => [await getMyProfile()];
+
+  @override
+  Future<Map<String, dynamic>?> getWorkerProfile(String workerId) async {
+    final res = await getWorkerDirectory();
+    for (final item in res['workers'] as List) {
+      if (item['id'] == workerId) return Map<String, dynamic>.from(item);
+    }
+    return null;
+  }
+
+  @override
+  Future<Map<String, dynamic>> getMyDashboard() async => {
+    'profile': {'rating': 9},
+    'summary': {'active_orders': 1, 'available_balance': 0},
+  };
+
+  @override
+  Future<Map<String, dynamic>> getMyFinance() async => {'available': 0, 'transactions': []};
+}
+
+class _PreviewBell extends StatefulWidget {
+  const _PreviewBell(this.role);
+  final DevRole role;
+
+  @override
+  State<_PreviewBell> createState() => _PreviewBellState();
+}
+
+class _PreviewBellState extends State<_PreviewBell> {
+  bool enabled = true;
+  bool documents = false;
+
+  @override
+  Widget build(BuildContext context) => widget.role == DevRole.logist
+      ? LogistPushMenu(
+          assignments: enabled,
+          documents: documents,
+          onAssignments: () => setState(() => enabled = !enabled),
+          onDocuments: () => setState(() => documents = !documents),
+        )
+      : OrderPushBell(
+          subscribed: enabled,
+          assignmentOwner: widget.role == DevRole.client,
+          onPressed: () => setState(() => enabled = !enabled),
+        );
 }
