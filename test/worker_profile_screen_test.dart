@@ -62,6 +62,7 @@ void main() {
     await readNext();
     expect(find.text('Отметить смену'), findsOneWidget);
     expect(find.textContaining('Финансах'), findsOneWidget);
+    expect(find.text('Готово').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Готово'));
     await tester.pumpAndSettle();
     expect(find.text('Отметить смену'), findsNothing);

@@ -32,7 +32,9 @@ class _ProfileApi extends GpmApiService {
   Future<Map<String, dynamic>> getMyProfile() async => {
     'display_name': switch (role) {
       app.DevRole.worker => 'Иванов Максим Игоревич',
-      app.DevRole.logist => admin ? 'Демо Администратор' : 'Петрова Анна Сергеевна',
+      app.DevRole.logist => admin
+          ? 'Демо Администратор'
+          : external ? 'Орлов Антон Игоревич' : 'Петрова Анна Сергеевна',
       app.DevRole.client => 'Соколов Павел Андреевич',
     },
     'phone': '+70000000001',
@@ -570,7 +572,7 @@ Future<void> _reviewGuide(
       'Найти заявку',
       'Отметить смену',
     ] else ...[
-      if (kind == 'company') 'Найти заявку из TS' else 'Опубликовать заказ',
+      if (kind == 'company') 'Заявка из TS' else 'Опубликовать заказ',
       'Собрать команду',
       'Проверить табель',
       if (kind == 'company') 'Проверить документы',

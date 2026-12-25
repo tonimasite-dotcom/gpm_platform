@@ -62,20 +62,22 @@ class _QuickStartGuideState extends State<QuickStartGuide> {
   void didUpdateWidget(QuickStartGuide oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_index >= widget.actions.length ||
-        oldWidget.actions.firstOrNull?.picture !=
-            widget.actions.firstOrNull?.picture) {
+        oldWidget.actions.firstOrNull?.title !=
+            widget.actions.firstOrNull?.title) {
       _index = 0;
     }
   }
 
-  void _advance() {
+  void _goTo(int step) {
+    // When a long step required scrolling, bring the next title back into
+    // view. Leave the profile in place if its guide is already visible.
+    Scrollable.ensureVisible(
+      context,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    );
     setState(() {
-      if (_index + 1 == widget.actions.length) {
-        _expanded = false;
-        _index = 0;
-      } else {
-        _index++;
-      }
+      _expanded = step < widget.actions.length;
+      _index = _expanded ? step : 0;
     });
   }
 
@@ -120,8 +122,8 @@ class _QuickStartGuideState extends State<QuickStartGuide> {
                     text: action.profileText,
                     index: _index,
                     total: total,
-                    onBack: _index == 0 ? null : () => setState(() => _index--),
-                    onNext: _advance,
+                    onBack: _index == 0 ? null : () => _goTo(_index - 1),
+                    onNext: () => _goTo(_index + 1),
                   );
                   return Padding(
                     padding: const EdgeInsets.fromLTRB(3, 0, 3, 3),

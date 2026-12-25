@@ -167,7 +167,7 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
                     if (_companyGuide == true)
                       GuideStep(
                         picture: GuidePicture.orders,
-                        title: 'Найти заявку из TS',
+                        title: 'Заявка из TS',
                         instruction: (_crmLogistId ?? 0) > 0
                             ? 'Скопируйте свой ID для CRM из профиля. Укажите его '
                                   'в TS при отправке заявки в приложение. '

@@ -43,8 +43,8 @@ class WorkerQuickStartGuide extends StatelessWidget {
       picture: GuidePicture.orders,
       summary:
           'В «Доступных» проверьте условия и нажмите «Откликнуться на заказ». '
-          'Во вкладке «Мои» дождитесь смены статуса «Отклик на рассмотрении» '
-          'на «Вы назначены». Подтвердите выход и откройте чат заявки.',
+          'Статус «Отклик на рассмотрении» появится в «Моих». '
+          'После назначения подтвердите выход и откройте чат заявки.',
       title: 'Найти заявку',
       preview: 'Работа и отклики',
       instruction:
@@ -57,6 +57,9 @@ class WorkerQuickStartGuide extends StatelessWidget {
     GuideAction(
       icon: Icons.schedule,
       picture: GuidePicture.clock,
+      summary:
+          'Откройте «Учет рабочего времени» в своей заявке. Отметьте приход и уход '
+          'по инструкции. После приемки проверьте начисление в «Финансах».',
       title: 'Отметить смену',
       preview: 'Приход, уход, оплата',
       instruction:

@@ -18,6 +18,13 @@ class GuideArt extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(size.width / 102, size.height / 90);
+    final rings = Paint()
+      ..color = const Color(0x144EE4C8)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (double r = 28; r <= 74; r += 11) {
+      canvas.drawCircle(const Offset(85, 63), r, rings);
+    }
     canvas.drawOval(
       const Rect.fromLTWH(14, 75, 74, 9),
       Paint()..color = const Color(0x33002329),
