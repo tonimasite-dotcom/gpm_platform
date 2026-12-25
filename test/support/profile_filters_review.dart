@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gpm_platform/help/display_preferences.dart';
 import 'package:gpm_platform/main.dart' as app;
 import 'package:gpm_platform/screens/client/client_home_screen.dart';
+import 'package:gpm_platform/screens/logist/logist_analytics_screen.dart';
 import 'package:gpm_platform/screens/logist/logist_home_screen.dart';
 import 'package:gpm_platform/screens/worker/worker_home_screen.dart';
 import 'package:gpm_platform/screens/worker/worker_order_push_button.dart';
@@ -121,7 +122,14 @@ class _ProfileApi extends GpmApiService {
   @override
   Future<Map<String, dynamic>> getOrderAttendance(String orderId) async => {
     'order_id': orderId,
-    'attendance': <Map<String, dynamic>>[],
+    'attendance': [
+      for (var j = 0; j < _crews[int.parse(orderId.split('-').last)].$3; j++)
+        {
+          'worker_account_id': 'demo-$j',
+          'worker_name': 'Исполнитель ${j + 1}',
+          'status': 'not_started',
+        },
+    ],
   };
 
   @override
@@ -161,6 +169,7 @@ class _ProfileApi extends GpmApiService {
 typedef ProfileCapture = Future<void> Function(WidgetTester, GlobalKey, String);
 
 void registerProfileReview(ProfileCapture capture) {
+  _overviewCases();
   for (final (width, height, size) in [
     (360.0, 800.0, 'mobile'),
     (1280.0, 860.0, 'desktop'),
@@ -266,8 +275,7 @@ void registerProfileReview(ProfileCapture capture) {
           expect(find.text('Заявка № 100/26'), findsOneWidget);
           expect(find.textContaining('внешняя система'), findsNothing);
           await shot('details');
-          await tester.pageBack();
-          await tester.pumpAndSettle();
+          await tap(find.byType(BackButton));
           await tap(find.byKey(const Key('logist_publication_dates')));
           await shot('dates');
           final start = find.widgetWithText(TextField, 'С даты');
@@ -390,4 +398,62 @@ void registerProfileReview(ProfileCapture capture) {
       });
     }
   }
+}
+
+class _OverviewApi extends GpmApiService {
+  bool offline = true;
+  List<Map<String, dynamic>> rows = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> getOrders() async {
+    if (offline) throw StateError('offline');
+    return rows;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getApplicationsForOrder(String orderId) async => [];
+}
+
+void _overviewCases() {
+  testWidgets('analytics retries, handles zero demand and scales on narrow phones', (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
+    final api = _OverviewApi();
+    app.gpmApi = api;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildGpmTheme(),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(1.5)),
+        child: child!,
+      ),
+      home: const Scaffold(body: LogistAnalyticsScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Не удалось загрузить аналитику'), findsOneWidget);
+    api.offline = false;
+    await tester.tap(find.text('Повторить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Нет заявок на подбор'), findsOneWidget);
+    expect(find.text('100%'), findsNothing);
+    api.rows = [{
+      'id': 'demo',
+      'status': 'DONE_PENDING',
+      'source': 'crm',
+      'title': 'Длинное название заявки без указанного формата работ',
+      'workers_count': 2,
+      'assigned_worker_ids': ['a', 'b'],
+      'scheduled_at': DateTime.now().add(const Duration(days: 1)).toIso8601String(),
+    }];
+    await tester.tap(find.byTooltip('Обновить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Все места заняты'), findsOneWidget);
+    expect(find.text('100%'), findsWidgets);
+    await tester.drag(find.byType(ListView), const Offset(0, -1200));
+    await tester.pumpAndSettle();
+    expect(find.text('Не указан'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
