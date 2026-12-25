@@ -64,16 +64,17 @@ class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
       if (!mounted || session != gpmApi.sessionRevision || device == 'unsupported') {
         return;
       }
+      // Both topics share a single browser subscription.
+      bool? active(Map<String, dynamic>? topic) {
+        if (topic == null || topic['public_key'] != publicKey) return null;
+        return topic['enabled'] == true && device == 'subscribed';
+      }
+
       setState(() {
         _publicKey = publicKey;
-        // Both topics share a single browser subscription.
         _company = company;
-        _enabled = settings?['public_key'] == publicKey
-            ? settings?['enabled'] == true && device == 'subscribed'
-            : null;
-        _documents = documents?['public_key'] == publicKey
-            ? documents?['enabled'] == true && device == 'subscribed'
-            : null;
+        _enabled = active(settings);
+        _documents = active(documents);
       });
     } catch (_) {
       // The order list remains available when this browser cannot use push.
