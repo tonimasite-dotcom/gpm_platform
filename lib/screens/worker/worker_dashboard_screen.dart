@@ -76,32 +76,50 @@ class _WorkerDashboardScreenState extends State<WorkerDashboardScreen> {
             _asInt(summary['active_orders']) +
             _asInt(summary['pending_applications']);
 
+        final stats = _DashboardSummary(
+          active: activeApplications,
+          rating: _asInt(profile['rating']),
+          balance: _asInt(summary['available_balance']),
+        );
+        final findShift = FilledButton.icon(
+          onPressed: widget.onOpenOrders,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 42),
+            tapTargetSize: MaterialTapTargetSize.padded,
+            visualDensity: VisualDensity.standard,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            textStyle: const TextStyle(
+              fontFamily: 'Manrope',
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          icon: const Icon(Icons.search_rounded, size: 19),
+          label: const Text('Найти смену'),
+        );
+
         return RefreshIndicator(
           onRefresh: _reload,
           child: ListView(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
             children: [
-              _DashboardSummary(
-                active: activeApplications,
-                rating: _asInt(profile['rating']),
-                balance: _asInt(summary['available_balance']),
-              ),
-              const SizedBox(height: 8),
-              FilledButton.icon(
-                onPressed: widget.onOpenOrders,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(48, 42),
-                  tapTargetSize: MaterialTapTargetSize.padded,
-                  visualDensity: VisualDensity.standard,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  textStyle: const TextStyle(
-                    fontFamily: 'Manrope',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                icon: const Icon(Icons.search_rounded, size: 19),
-                label: const Text('Найти смену'),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+                  if (constraints.maxWidth >= 700 * scale) {
+                    return Row(
+                      children: [
+                        Expanded(child: stats),
+                        const SizedBox(width: 16),
+                        SizedBox(width: 180 * scale, child: findShift),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [stats, const SizedBox(height: 8), findShift],
+                  );
+                },
               ),
             ],
           ),
@@ -182,7 +200,7 @@ class _DashboardSummary extends StatelessWidget {
                               color: GpmColors.softLine,
                             ),
                           Expanded(
-                            flex: index == 1 ? 5 : 7,
+                            flex: index == 1 ? 4 : 7,
                             child: stat.column(),
                           ),
                         ],
@@ -227,6 +245,7 @@ class _DashboardStat {
     style: const TextStyle(
       color: GpmColors.graphite,
       fontSize: 12,
+      letterSpacing: 0,
       fontWeight: FontWeight.w600,
       height: 1.25,
     ),

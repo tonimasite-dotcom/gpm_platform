@@ -127,18 +127,17 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
                     minWidth: 42,
                     minHeight: 42,
                   ),
-                  suffixIconConstraints: const BoxConstraints(
-                    minWidth: 42,
-                    minHeight: 42,
+                  suffixIconConstraints: const BoxConstraints.tightFor(
+                    width: 42,
+                    height: 42,
                   ),
                   suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
                           tooltip: 'Очистить поиск',
                           icon: const Icon(Icons.close, size: 18),
-                          constraints: const BoxConstraints.tightFor(
-                            width: 42,
-                            height: 42,
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
                           onPressed: () => setState(() {
                             _search.clear();
@@ -258,7 +257,7 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
       selected: selected,
       showCheckmark: false,
       selectedColor: GpmColors.brandSoft,
-      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 3),
       labelStyle: TextStyle(
         color: selected ? GpmColors.redInk : GpmColors.muted,
         fontSize: 13,

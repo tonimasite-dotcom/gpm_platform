@@ -16,6 +16,8 @@ import 'chat_conversation_screen_test.dart' show FakeApi, FakeChatService;
 import 'support/load_test_fonts.dart';
 
 class DesignApi extends FakeApi {
+  int balance = 3500;
+
   @override
   Future<List<Map<String, dynamic>>> getOrders() async =>
       throw StateError('orders unavailable');
@@ -29,7 +31,7 @@ class DesignApi extends FakeApi {
     'summary': {
       'active_orders': 2,
       'pending_applications': 0,
-      'available_balance': 3500,
+      'available_balance': balance,
     },
   };
 }
@@ -303,6 +305,19 @@ void main() {
       await capture(tester, 'dashboard-${size.width.toInt()}');
     });
   }
+  testWidgets('large payouts stay legible on a narrow phone', (tester) async {
+    api.balance = 1250000;
+    await open(
+      tester,
+      Scaffold(body: WorkerDashboardScreen(onOpenOrders: () {})),
+      const Size(320, 640),
+      scale: 1.2,
+    );
+    expect(find.text('1 250 000 ₽').hitTestable(), findsOneWidget);
+    expect(find.text('Найти смену').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('chat search survives switching tabs', (tester) async {
     await open(tester, const WorkerHomeScreen(), const Size(390, 844));
     await tester.tap(find.text('Чаты').last);
