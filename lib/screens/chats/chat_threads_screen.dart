@@ -7,6 +7,7 @@ import '../../models/chat_models.dart';
 import '../../services/gpm_api_service.dart';
 import '../../theme/gpm_theme.dart';
 import 'chat_conversation_screen.dart';
+import 'chat_style.dart';
 
 class ChatThreadsScreen extends StatefulWidget {
   final ChatRole role;
@@ -25,6 +26,7 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
       _conversationOpen = false,
       _refreshFailed = false;
   String _query = '';
+  String? _selectedId;
   _ThreadFilter _filter = _ThreadFilter.active;
 
   @override
@@ -84,6 +86,9 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
       if (mounted) {
         setState(() {
           _threads = threads;
+          if (!threads.any((thread) => thread.id == _selectedId)) {
+            _selectedId = null;
+          }
           _refreshFailed = false;
         });
       }
@@ -111,148 +116,204 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
               : _matches(t, _filter),
         )
         .toList();
-    final scroll = ScrollConfiguration.of(context);
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1120),
-        child: RefreshIndicator(
-          onRefresh: _refresh,
-          child: ListView(
-            key: PageStorageKey('chat-threads-${widget.role.name}'),
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-            children: [
-              TextField(
-                controller: _search,
-                textInputAction: TextInputAction.search,
-                style: Theme.of(context).textTheme.bodyMedium,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: 'Поиск по всем чатам',
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  prefixIconConstraints: const BoxConstraints(
-                    minWidth: 42,
-                    minHeight: 42,
-                  ),
-                  suffixIconConstraints: const BoxConstraints.tightFor(
-                    width: 42,
-                    height: 42,
-                  ),
-                  suffixIcon: _query.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Очистить поиск',
-                          icon: const Icon(Icons.close, size: 18),
-                          style: IconButton.styleFrom(
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: () => setState(() {
-                            _search.clear();
-                            _query = '';
-                          }),
-                        ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
+    return ChatBackdrop(
+      inbox: true,
+      child: LayoutBuilder(builder: (context, bounds) {
+        final split = bounds.maxWidth >= 960;
+        final selected = _selectedId;
+        final inbox = _inbox(context, threads, visible, split);
+        if (selected == null) {
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1120),
+              child: inbox,
+            ),
+          );
+        }
+        // Open a conversation only after a click. Merely visiting the tab
+        // must never mark the first unread thread as read.
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1360),
+            child: Row(
+              children: [
+                if (split) ...[
+                  SizedBox(width: 380, child: inbox),
+                  const VerticalDivider(width: 1, color: ChatColors.line),
+                ],
+                Expanded(
+                  child: ChatConversationScreen(
+                    key: ValueKey(selected),
+                    role: widget.role,
+                    threadId: selected,
+                    onClose: () {
+                      setState(() => _selectedId = null);
+                      _refresh();
+                    },
                   ),
                 ),
-                onChanged: (value) =>
-                    setState(() => _query = value.trim().toLowerCase()),
-              ),
-              const SizedBox(height: 6),
-              ScrollConfiguration(
-                behavior: scroll.copyWith(
-                  dragDevices: {...scroll.dragDevices, PointerDeviceKind.mouse},
-                ),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final filter in _ThreadFilter.values) ...[
-                        if (filter != _ThreadFilter.active)
-                          const SizedBox(width: 6),
-                        _filterChip(filter, threads),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              if (_query.isNotEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Результаты во всех чатах, включая архив',
-                    style: TextStyle(color: GpmColors.muted, fontSize: 12),
-                  ),
-                ),
-              if (_refreshFailed)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Не удалось обновить чаты. Переписка сохранена.',
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: _refresh,
-                        child: const Text('Повторить'),
-                      ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 6),
-              if (_threads == null && !_refreshFailed)
-                const Padding(
-                  padding: EdgeInsets.all(48),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (visible.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 48,
-                    horizontal: 20,
-                  ),
-                  child: Column(
-                    children: [
-                      Icon(
-                        _filter == _ThreadFilter.archived
-                            ? Icons.archive_outlined
-                            : Icons.forum_outlined,
-                        color: GpmColors.muted,
-                        size: 36,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        _emptyText,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: GpmColors.muted),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                Material(
-                  color: GpmColors.surface,
-                  borderRadius: BorderRadius.circular(20),
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < visible.length; i++) ...[
-                        if (i > 0) const Divider(height: 1, indent: 76),
-                        _ThreadRow(
-                          thread: visible[i],
-                          role: widget.role,
-                          onTap: () => _open(visible[i]),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
+        );
+      }),
+    );
+  }
+
+  Widget _inbox(
+    BuildContext context,
+    List<ChatThread> threads,
+    List<ChatThread> visible,
+    bool split,
+  ) {
+    final scroll = ScrollConfiguration.of(context);
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: ListView(
+        key: PageStorageKey('chat-threads-${widget.role.name}'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(10, 11, 10, 20),
+        children: [
+          TextField(
+            controller: _search,
+            textInputAction: TextInputAction.search,
+            cursorColor: ChatColors.teal,
+            style: const TextStyle(fontSize: 14, color: ChatColors.ink),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: 'Поиск по всем чатам',
+              hintStyle: const TextStyle(fontSize: 13, color: ChatColors.muted),
+              enabledBorder: ChatColors.border,
+              focusedBorder: ChatColors.focusBorder,
+              filled: true,
+              fillColor: Colors.white,
+              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+              prefixIconConstraints: const BoxConstraints(
+                minWidth: 42,
+                minHeight: 40,
+              ),
+              suffixIconConstraints: const BoxConstraints.tightFor(
+                width: 42,
+                height: 40,
+              ),
+              suffixIcon: _query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Очистить поиск',
+                      icon: const Icon(Icons.close, size: 18),
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => setState(() {
+                        _search.clear();
+                        _query = '';
+                      }),
+                    ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 8,
+              ),
+            ),
+            onChanged: (value) =>
+                setState(() => _query = value.trim().toLowerCase()),
+          ),
+          const SizedBox(height: 3),
+          ScrollConfiguration(
+            behavior: scroll.copyWith(
+              dragDevices: {...scroll.dragDevices, PointerDeviceKind.mouse},
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final filter in _ThreadFilter.values)
+                    _filterChip(filter, threads),
+                ],
+              ),
+            ),
+          ),
+          if (_query.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                'Результаты во всех чатах, включая архив',
+                style: TextStyle(color: GpmColors.muted, fontSize: 12),
+              ),
+            ),
+          if (_refreshFailed)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Не удалось обновить чаты. Переписка сохранена.',
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _refresh,
+                    child: const Text('Повторить'),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 3),
+          if (_threads == null && !_refreshFailed)
+            const Padding(
+              padding: EdgeInsets.all(48),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (visible.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: 48,
+                horizontal: 20,
+              ),
+              child: Column(
+                children: [
+                  Icon(
+                    _filter == _ThreadFilter.archived
+                        ? Icons.archive_outlined
+                        : Icons.forum_outlined,
+                    color: GpmColors.muted,
+                    size: 36,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    _emptyText,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: GpmColors.muted),
+                  ),
+                ],
+              ),
+            )
+          else
+            Material(
+              color: GpmColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (var i = 0; i < visible.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, color: ChatColors.line),
+                    _ThreadRow(
+                      thread: visible[i],
+                      role: widget.role,
+                      selected: visible[i].id == _selectedId,
+                      onTap: () {
+                        if (split) {
+                          FocusScope.of(context).unfocus();
+                          setState(() => _selectedId = visible[i].id);
+                        } else {
+                          _open(visible[i]);
+                        }
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -260,22 +321,36 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
   Widget _filterChip(_ThreadFilter filter, List<ChatThread> threads) {
     final selected = _query.isEmpty && _filter == filter;
     final count = threads.where((thread) => _matches(thread, filter)).length;
-    return ChoiceChip(
-      label: Text('${filter.label} · $count'),
+    return Semantics(
       selected: selected,
-      showCheckmark: false,
-      selectedColor: GpmColors.brandSoft,
-      labelPadding: const EdgeInsets.symmetric(horizontal: 3),
-      labelStyle: TextStyle(
-        color: selected ? GpmColors.redInk : GpmColors.muted,
-        fontSize: 13,
-        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      button: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() {
+            _filter = filter;
+            _query = '';
+            _search.clear();
+          }),
+          child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: selected ? ChatColors.teal : null,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '${filter.label} · $count',
+              style: TextStyle(
+                color: selected ? Colors.white : ChatColors.muted,
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
       ),
-      onSelected: (_) => setState(() {
-        _filter = filter;
-        _query = '';
-        _search.clear();
-      }),
     );
   }
 
@@ -318,11 +393,13 @@ enum _ThreadFilter {
 class _ThreadRow extends StatelessWidget {
   final ChatThread thread;
   final VoidCallback onTap;
+  final bool selected;
   final ChatRole role;
 
   const _ThreadRow({
     required this.thread,
     required this.onTap,
+    required this.selected,
     required this.role,
   });
 
@@ -332,89 +409,108 @@ class _ThreadRow extends StatelessWidget {
       thread.requiresLogistAttention;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-    minVerticalPadding: 12,
-    isThreeLine: _helpRequested,
-    leading: _helpRequested
-        ? const Tooltip(
-            message: 'Запрошена помощь логиста',
-            child: CircleAvatar(
-              radius: 23,
-              backgroundColor: GpmColors.mint,
-              child: Icon(Icons.support_agent_rounded, color: GpmColors.business),
-            ),
-          )
-        : CircleAvatar(
-            radius: 23,
-            backgroundColor:
-                thread.isArchived ? GpmColors.page : GpmColors.brandSoft,
-            child: Icon(
-              thread.isArchived ? Icons.archive_outlined : Icons.forum_outlined,
-              color: thread.isArchived ? GpmColors.muted : GpmColors.redInk,
-              size: 22,
-            ),
-          ),
-    title: Text(
-      thread.title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: 15,
-        fontWeight: thread.unreadCount > 0 ? FontWeight.w800 : FontWeight.w600,
-      ),
-    ),
-    subtitle: Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_helpRequested)
-            const Text(
-              'Нужна помощь',
-              style: TextStyle(
-                color: GpmColors.business,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) => Semantics(
+    selected: selected,
+    child: Ink(
+      color: selected ? ChatColors.selected : Colors.white,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: ChatColors.inbox,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 74),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 12),
+          child: Row(
+            children: [
+              if (_helpRequested)
+                const Tooltip(
+                  message: 'Запрошена помощь логиста',
+                  child: CircleAvatar(
+                    radius: 22,
+                    backgroundColor: ChatColors.teal,
+                    child: Icon(Icons.support_agent_rounded, color: Colors.white),
+                  ),
+                )
+              else if (thread.isArchived)
+                const CircleAvatar(
+                  radius: 22,
+                  backgroundColor: ChatColors.inbox,
+                  child: Icon(Icons.archive_outlined, color: ChatColors.muted),
+                )
+              else
+                ThreadAvatar(thread.orderId),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            thread.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: ChatColors.ink,
+                              fontSize: 14,
+                              fontWeight: thread.unreadCount > 0
+                                  ? FontWeight.w800 : FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _time(thread.updatedAt),
+                          style: const TextStyle(color: ChatColors.muted, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                    if (_helpRequested)
+                      const Text(
+                        'Нужна помощь',
+                        style: TextStyle(
+                          color: ChatColors.teal,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            thread.subtitle.isEmpty ? 'Сообщений пока нет' : thread.subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: ChatColors.muted, fontSize: 12),
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        if (thread.unreadCount > 0)
+                          Badge(
+                            label: Text('${thread.unreadCount}'),
+                            largeSize: 19,
+                            backgroundColor: ChatColors.teal,
+                            textColor: Colors.white,
+                          )
+                        else if (thread.isArchived)
+                          const Text(
+                            'Архив',
+                            style: TextStyle(fontSize: 11, color: ChatColors.muted),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          Text(
-            thread.subtitle.isEmpty ? 'Сообщений пока нет' : thread.subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: GpmColors.muted, fontSize: 13),
+            ],
           ),
-        ],
+        ),
       ),
     ),
-    trailing: Flex(
-      direction: MediaQuery.textScalerOf(context).scale(11) > 15
-          ? Axis.horizontal
-          : Axis.vertical,
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          _time(thread.updatedAt),
-          style: const TextStyle(color: GpmColors.muted, fontSize: 11),
-        ),
-        const SizedBox(width: 6, height: 6),
-        if (thread.unreadCount > 0)
-          Badge(
-            label: Text('${thread.unreadCount}'),
-            backgroundColor: GpmColors.redAction,
-          )
-        else if (thread.isArchived)
-          const Text(
-            'Архив',
-            style: TextStyle(fontSize: 11, color: GpmColors.muted),
-          ),
-      ],
-    ),
-    onTap: onTap,
   );
+
   String _time(DateTime time) {
     final local = time.toLocal();
     return DateUtils.isSameDay(local, DateTime.now())

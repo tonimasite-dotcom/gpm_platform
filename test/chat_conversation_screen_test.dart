@@ -128,15 +128,15 @@ void main() {
 
   testWidgets('support needs a participant and only one action is shown', (tester) async {
     await open(tester);
-    expect(find.text('Поддержка'), findsNothing);
+    expect(find.byTooltip('Поддержка'), findsNothing);
     await close(tester);
     service.participants = const [logist, leader];
     await open(tester);
-    expect(find.text('Поддержка'), findsOneWidget);
+    expect(find.byTooltip('Поддержка'), findsOneWidget);
     await close(tester);
     service.help = true;
     await open(tester);
-    expect(find.text('Поддержка'), findsNothing);
+    expect(find.byTooltip('Поддержка'), findsNothing);
     expect(find.text('Закрыть запрос помощи'), findsNothing);
     await close(tester);
     await open(tester, ChatRole.logist);
@@ -222,7 +222,7 @@ void main() {
     await open(tester);
 
     expect(find.text('Тестовый старший'), findsNothing);
-    await tester.tap(find.text('Участники').hitTestable());
+    await tester.tap(find.byTooltip('Участники').hitTestable());
     await tester.pumpAndSettle();
     expect(find.text('Тестовый старший'), findsOneWidget);
     expect(find.text('Старший бригады'), findsOneWidget);
@@ -258,7 +258,7 @@ void main() {
       service.acknowledge();
       await tester.pumpAndSettle();
       expect(find.text('Первое сообщение'), findsOneWidget);
-      expect(find.text('Отправлено'), findsOneWidget);
+      expect(find.byTooltip('Отправлено'), findsOneWidget);
       expect(find.text('Следующий черновик'), findsOneWidget);
       expect(service.loads, 1);
       await close(tester);

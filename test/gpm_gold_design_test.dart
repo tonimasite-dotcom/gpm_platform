@@ -18,6 +18,9 @@ import 'package:gpm_platform/widgets/gpm_logo.dart';
 import 'package:gpm_platform/widgets/context_help.dart';
 import 'package:gpm_platform/widgets/adaptive_buttons.dart';
 import 'support/load_test_fonts.dart';
+import 'support/chat_review.dart';
+import 'package:gpm_platform/screens/client/client_home_screen.dart';
+import 'package:gpm_platform/widgets/gpm_line_icon.dart';
 import 'chat_threads_screen_test.dart' show ThreadsService;
 
 double contrast(Color first, Color second) {
@@ -90,6 +93,9 @@ class _DesignOrdersApi extends GpmApiService {
 }
 
 class _ChatDemoApi extends GpmApiService {
+  @override
+  Future<bool> isCompanyLogist() async => true;
+
   final orders = [
     for (final id in ['018/26', '017/26', '016/26', '015/26'])
       <String, dynamic>{
@@ -136,6 +142,109 @@ Future<void> captureGold(
 
 void main() {
   setUpAll(loadMobileTestFonts);
+
+  for (final (role, width, height, suffix) in [
+    (ChatRole.worker, 360.0, 800.0, 'mobile'),
+    (ChatRole.worker, 1280.0, 820.0, 'desktop'),
+    (ChatRole.logist, 360.0, 800.0, 'logist'),
+    (ChatRole.client, 360.0, 800.0, 'client'),
+  ]) {
+    testWidgets('mint list and conversation with navigation $suffix', (tester) async {
+      tester.view.physicalSize = Size(width, height);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
+      final api = _ChatDemoApi();
+      api.orders.first['title'] = 'Склад на Южной';
+      app.gpmApi = api;
+      app.chatService = ChatReview(role);
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: buildGpmTheme(),
+            home: Scaffold(
+              body: Column(
+                children: [
+                  app.GpmHeader(
+                    menu: OrderPushBell(
+                      subscribed: false, assignmentOwner: role != ChatRole.worker, onPressed: () {},
+                    ),
+                    onSignOut: () {},
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1120),
+                        child: switch (role) {
+                          ChatRole.client => const ClientHomeScreen(),
+                          ChatRole.logist => const LogistHomeScreen(),
+                          _ => const WorkerHomeScreen(),
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() => precacheImage(
+        const AssetImage('assets/images/gpm_logo.png'),
+        tester.element(find.byType(GpmLogoImage)),
+      ));
+      await tester.pumpAndSettle();
+      final nav = find.byType(BottomNavigationBar);
+      await tester.tap(find.descendant(of: nav, matching: find.text('Чаты')));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: nav, matching: find.byType(GpmLineIcon)),
+          findsNWidgets(role == ChatRole.client ? 4 : 5));
+      expect(find.text('Непрочитанные · 2'), findsOneWidget);
+      expect(find.byTooltip('Отправить сообщение'), findsNothing);
+      await captureGold(tester, key, 'chat_list_$suffix');
+      await tester.tap(find.text('Заявка № 018/26'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Участники'), findsOneWidget);
+      expect(find.text('Я у входа. Какой номер ворот?'), findsOneWidget);
+      expect(find.byTooltip('Поддержка'), role == ChatRole.logist ? findsNothing : findsOneWidget);
+      await captureGold(tester, key, 'chat_room_$suffix');
+      final desktop = width >= 960;
+      expect(find.text('Заявка № 017/26'), desktop ? findsOneWidget : findsNothing);
+      if (desktop) {
+        final field = find.byType(TextField).last;
+        await tester.enterText(field, 'Для первой заявки');
+        await tester.tap(find.text('Заявка № 017/26'));
+        await tester.pumpAndSettle();
+        expect(find.text('Для первой заявки'), findsNothing);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(find.text('Непрочитанные · 1'), findsOneWidget);
+        await tester.tap(find.text('Заявка № 018/26'));
+        await tester.pumpAndSettle();
+        expect(find.text('Для первой заявки'), findsOneWidget);
+        await tester.tap(find.byTooltip('К списку чатов'));
+      } else {
+        await tester.tap(find.byTooltip('Участники'));
+        await tester.pumpAndSettle();
+        expect(find.text('Старший бригады'), findsOneWidget);
+        if (role == ChatRole.worker) {
+          await captureGold(tester, key, 'chat_people_mobile');
+        }
+        Navigator.of(tester.element(find.text('Участники'))).pop();
+        await tester.pumpAndSettle();
+        await tester.pageBack();
+      }
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Отправить сообщение'), findsNothing);
+      expect(find.text('Заявка № 018/26'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   testWidgets('demo chat separates support from replies and reads', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -208,9 +317,20 @@ void main() {
     await tester.tap(find.text('Заявка № 018/26'));
     await tester.pumpAndSettle();
     await captureGold(tester, key, 'ask_worker');
-    await tester.tap(find.text('Поддержка'));
+    await tester.tap(find.byTooltip('Поддержка'));
     await tester.pumpAndSettle();
-    expect(find.text('Поддержка'), findsNothing);
+    expect(find.text('Позвать логиста?'), findsOneWidget);
+    await captureGold(tester, key, 'ask_confirm');
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Поддержка'), findsOneWidget);
+    expect((await service.getConversation(threads.firstWhere((t) => t.orderId == '018/26').id))
+        .thread.requiresLogistAttention, isFalse);
+    await tester.tap(find.byTooltip('Поддержка'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Позвать логиста'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Поддержка'), findsNothing);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Нужна помощь'), findsNothing);
