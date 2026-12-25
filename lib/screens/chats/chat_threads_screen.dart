@@ -335,6 +335,7 @@ class _ThreadRow extends StatelessWidget {
   Widget build(BuildContext context) => ListTile(
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
     minVerticalPadding: 12,
+    isThreeLine: _helpRequested,
     leading: _helpRequested
         ? const Tooltip(
             message: 'Запрошена помощь логиста',
@@ -365,11 +366,26 @@ class _ThreadRow extends StatelessWidget {
     ),
     subtitle: Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Text(
-        thread.subtitle.isEmpty ? 'Сообщений пока нет' : thread.subtitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: GpmColors.muted, fontSize: 13),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_helpRequested)
+            const Text(
+              'Нужна помощь',
+              style: TextStyle(
+                color: GpmColors.business,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          Text(
+            thread.subtitle.isEmpty ? 'Сообщений пока нет' : thread.subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: GpmColors.muted, fontSize: 13),
+          ),
+        ],
       ),
     ),
     trailing: Flex(

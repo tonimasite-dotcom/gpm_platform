@@ -5,6 +5,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpm_platform/main.dart' as app;
+import 'package:gpm_platform/models/chat_models.dart';
+import 'package:gpm_platform/screens/logist/logist_home_screen.dart';
+import 'package:gpm_platform/services/chat_service.dart';
 import 'package:gpm_platform/services/gpm_api_service.dart';
 import 'package:gpm_platform/screens/worker/worker_home_screen.dart';
 import 'package:gpm_platform/screens/worker/worker_order_push_button.dart';
@@ -85,6 +88,34 @@ class _DesignOrdersApi extends GpmApiService {
         ];
 }
 
+class _ChatDemoApi extends GpmApiService {
+  final orders = [
+    for (final id in ['018/26', '017/26', '016/26', '015/26'])
+      <String, dynamic>{
+        'id': id,
+        'title': 'Заявка № $id',
+        'status': 'IN_PROCESS',
+        'assigned_worker_ids': [GpmApiService.demoWorkerId],
+        'workers_count': 1,
+        'created_at': DateTime.now().subtract(const Duration(hours: 2)).toIso8601String(),
+        'scheduled_at': DateTime.now().toIso8601String(),
+        'address': 'Тестовый склад',
+        'city': 'Москва',
+        'hours': 4,
+      },
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>> getOrders() async => orders;
+
+  @override
+  Future<List<Map<String, dynamic>>> getOrdersForWorker(String workerId) async => orders;
+
+  @override
+  Future<Map<String, dynamic>?> getOrderById(String leadId) async =>
+      orders.firstWhere((order) => order['id'] == leadId);
+}
+
 Future<void> captureGold(
   WidgetTester tester,
   GlobalKey key,
@@ -104,6 +135,99 @@ Future<void> captureGold(
 
 void main() {
   setUpAll(loadMobileTestFonts);
+
+  testWidgets('demo chat separates support from replies and reads', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
+    final api = _ChatDemoApi();
+    app.gpmApi = api;
+    final service = ChatService();
+    app.chatService = service;
+    final threads = await service.getThreadsForRole(
+      role: ChatRole.worker, orders: api.orders,
+    );
+    for (final (index, line) in [
+      'Я у входа. Какой номер ворот?',
+      'Машина у второго входа',
+      'Встречаемся в 12, все в силе',
+      'Разгрузку закончили',
+    ].indexed) {
+      final id = threads.firstWhere((t) => t.orderId == api.orders[index]['id']).id;
+      await service.sendMessage(
+        threadId: id,
+        senderRole: index == 0 ? ChatRole.worker : ChatRole.logist,
+        senderName: index == 0 ? 'Иван Петров' : 'Анна',
+        text: line,
+      );
+    }
+    final key = GlobalKey();
+    Future<void> showChats(bool logist) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: buildGpmTheme(),
+            home: Scaffold(
+              body: Column(
+                children: [
+                  app.GpmHeader(
+                    menu: OrderPushBell(
+                      subscribed: false, assignmentOwner: logist, onPressed: () {},
+                    ),
+                    onSignOut: () {},
+                  ),
+                  Expanded(
+                    child: logist ? const LogistHomeScreen() : const WorkerHomeScreen(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() => precacheImage(
+        const AssetImage('assets/images/gpm_logo.png'),
+        tester.element(find.byType(GpmLogoImage)),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Чаты'));
+      await tester.pumpAndSettle();
+      expect(find.text('Заявка № 018/26'), findsOneWidget);
+    }
+
+    await showChats(true);
+    expect(find.text('Нужна помощь'), findsNothing);
+    await captureGold(tester, key, 'ordinary_logist');
+    await showChats(false);
+    await tester.tap(find.text('Заявка № 018/26'));
+    await tester.pumpAndSettle();
+    await captureGold(tester, key, 'ask_worker');
+    await tester.tap(find.text('Поддержка'));
+    await tester.pumpAndSettle();
+    expect(find.text('Поддержка'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Нужна помощь'), findsNothing);
+    await captureGold(tester, key, 'after_worker');
+    await showChats(true);
+    expect(find.text('Нужна помощь'), findsOneWidget);
+    await captureGold(tester, key, 'help_logist');
+    await tester.tap(find.text('Заявка № 018/26'));
+    await tester.pumpAndSettle();
+    await captureGold(tester, key, 'close_logist');
+    await tester.tap(find.text('Закрыть запрос помощи'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Нужна помощь'), findsNothing);
+    await captureGold(tester, key, 'closed_logist');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   for (final audience in GpmAudience.values) {
     test(
       'enabled controls and selected text remain readable for ${audience.name}',

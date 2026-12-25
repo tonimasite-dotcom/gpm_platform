@@ -21,7 +21,6 @@ class ThreadsService extends FakeChatService {
 
   String preview = 'Последнее сообщение';
   bool fail = false;
-  bool help = false;
   int unread = 2;
 
   @override
