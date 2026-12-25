@@ -7,7 +7,6 @@ import '../../widgets/company_logist_crm_id_card.dart';
 
 import '../../main.dart' show gpmApi;
 import '../../services/demo_storage.dart';
-import '../../theme/gpm_theme.dart';
 import '../../widgets/display_settings.dart';
 import '../../widgets/profile_field_theme.dart';
 import '../../widgets/quick_start_guide.dart';
@@ -66,7 +65,9 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
           ? int.tryParse(data['crm_logist_id']?.toString() ?? '')
           : null;
       _department = data['department']?.toString() ?? _department;
-      _isAdmin = gpmApi.isApiMode && data['is_gpm_admin'] == true;
+      _isAdmin = gpmApi.isApiMode &&
+          (_crmLogistId ?? 0) > 0 &&
+          data['is_gpm_admin'] == true;
       _nameController.text =
           data['display_name']?.toString() ??
           data['name']?.toString() ??
@@ -158,12 +159,6 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _ProfileHeader(
-                icon: Icons.support_agent,
-                title: 'Кабинет логиста',
-                subtitle: 'Проверьте рабочие контакты и город.',
-              ),
-              const SizedBox(height: 16),
               QuickStartGuide(
                 actions: [
                   if (_crmLogistId != null)
@@ -323,52 +318,6 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ProfileHeader extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  const _ProfileHeader({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: GpmColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: GpmColors.line),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: GpmColors.red,
-              foregroundColor: Colors.white,
-              child: Icon(icon),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 4),
-                  Text(subtitle),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );

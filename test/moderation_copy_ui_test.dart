@@ -51,11 +51,15 @@ void main() {
 
   testWidgets('pending replacement clearly marks the existing published copy', (tester) async {
     await open(tester, order());
+    expect(find.text('Внешняя'), findsNothing);
     expect(find.text('Есть опубликованная копия'), findsOneWidget);
     await tester.tap(find.text('Заявка № TEST/26'));
     await tester.pumpAndSettle();
     expect(find.text('Есть опубликованная копия'), findsOneWidget);
     expect(find.textContaining('gpm-review-'), findsNothing);
+    expect(find.textContaining('внешняя система'), findsNothing);
+    expect(find.text('Заявка № TEST/26'), findsOneWidget);
+    expect(find.text('На модерации'), findsOneWidget);
     expect(find.byType(OrderAttendancePanel), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
