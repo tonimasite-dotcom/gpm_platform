@@ -1,6 +1,6 @@
 # GPM · Профили, исполнители и заявки
 
-[Изменения № 94](https://github.com/tonimasite-dotcom/gpm_platform/pull/94) · [проверка интерфейса](https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51773253560) · [версия 3226ff1b](https://github.com/tonimasite-dotcom/gpm_platform/commit/3226ff1b8313f02ddfa57e54caddeb2431e83ccf)
+[Изменения № 94](https://github.com/tonimasite-dotcom/gpm_platform/pull/94) · [проверка интерфейса](https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51774151431) · [версия 3a78fb23](https://github.com/tonimasite-dotcom/gpm_platform/commit/3a78fb239c2215ed115c016ef7c846ccc6886e5e)
 
 Снимки сделаны в приложении на вымышленных данных. Переключатели уведомлений проверены без отправки пушей. Для увеличения откройте нужное изображение.
 

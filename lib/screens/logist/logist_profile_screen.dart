@@ -267,9 +267,14 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
               DropdownButtonFormField<String>(
                 initialValue: _department,
                 isExpanded: true,
-                decoration: const InputDecoration(
+                style: Theme.of(context).textTheme.bodyLarge,
+                decoration: InputDecoration(
                   labelText: 'Отдел',
-                  contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  // Compact desktop controls already deduct vertical padding.
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: Theme.of(context).visualDensity.vertical < 0 ? 12 : 6,
+                  ),
                 ),
                 items: const [
                   DropdownMenuItem(
