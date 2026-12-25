@@ -292,13 +292,15 @@ void registerProfileReview(ProfileCapture capture) {
           expect(find.text('Сбросить даты'), findsOneWidget);
           await tap(find.text('Аналитика'));
           expect(find.text('Внешние'), findsNothing);
-          expect(find.text('80%'), findsWidgets);
-          expect(find.text('Не хватает 5'), findsOneWidget);
+          expect(find.text('Идет набор · 3 заявки'), findsOneWidget);
+          expect(find.text('6 из 9', findRichText: true), findsOneWidget);
+          expect(find.text('67%'), findsOneWidget);
+          expect(find.text('Не хватает 3'), findsOneWidget);
           expect(find.text('1200 ₽'), findsOneWidget);
           expect(find.text('23'), findsOneWidget);
           await shot('analytics');
           await tap(find.byTooltip('Обновить'));
-          expect(find.text('80%'), findsWidgets);
+          expect(find.text('67%'), findsOneWidget);
           if (size == 'desktop') {
             scale.setScale(120);
             await tester.pumpAndSettle();
@@ -356,10 +358,19 @@ void registerProfileReview(ProfileCapture capture) {
         await tap(minus);
         await tap(minus);
         expect(find.text('100%'), findsOneWidget);
+        await tap(minus);
+        expect(find.text('90%'), findsOneWidget);
+        await tap(minus);
+        expect(find.text('80%'), findsOneWidget);
         if (role == app.DevRole.worker) {
           await Scrollable.ensureVisible(tester.element(plus), alignment: 0.1);
           await tester.pumpAndSettle();
           await shot('scale');
+        }
+        await tap(plus);
+        await tap(plus);
+        expect(find.text('100%'), findsOneWidget);
+        if (role == app.DevRole.worker) {
           await Scrollable.ensureVisible(
             tester.element(find.text('Основные данные')),
             alignment: 0.06,
@@ -422,6 +433,64 @@ class _OverviewApi extends GpmApiService {
 }
 
 void _overviewCases() {
+  testWidgets('staffing follows open vacancies through closing and reopening', (tester) async {
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
+    final now = DateTime.now();
+    final open = <String, dynamic>{
+      'status': 'PROCESSED',
+      'scheduled_at': now.add(const Duration(days: 1)).toIso8601String(),
+      'hours': 3,
+      'workers_count': 4,
+      'assigned_worker_ids': ['a', 'a', 'b', null, ''],
+    };
+    final closed = [
+      for (final status in ['NEW', 'IN_PROCESS', 'DONE_PENDING', 'CONVERTED', 'JUNK'])
+        {...open, 'status': status},
+      {...open, 'moderation_parent_id': 'original'},
+      {...open, 'recruitment_closed_at': now.toIso8601String()},
+      {...open, 'workers_count': 0},
+      {...open, 'workers_count': 1},
+      {...open, 'workers_count': 2},
+      {...open, 'scheduled_at': now.subtract(const Duration(days: 1)).toIso8601String()},
+    ];
+    final api = _OverviewApi()
+      ..offline = false
+      ..rows = [
+        ...closed,
+        open,
+        {...open, 'workers_count': 3, 'assigned_worker_ids': ['a']},
+      ];
+    app.gpmApi = api;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildGpmTheme(),
+      home: const Scaffold(body: LogistAnalyticsScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Идет набор · 2 заявки'), findsOneWidget);
+    expect(find.text('3 из 7', findRichText: true), findsOneWidget);
+    expect(find.text('Не хватает 4'), findsOneWidget);
+    expect(find.text('43%'), findsOneWidget);
+
+    Future<void> refresh(List<Map<String, dynamic>> rows) async {
+      api.rows = rows;
+      await tester.tap(find.byTooltip('Обновить'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    await refresh(closed);
+    expect(find.text('Нет заявок на подбор'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.textContaining('Не хватает'), findsNothing);
+    await refresh([...closed, {...open, 'assigned_worker_ids': <String>[]}]);
+    expect(find.text('Идет набор · 1 заявка'), findsOneWidget);
+    expect(find.text('0 из 4', findRichText: true), findsOneWidget);
+    expect(find.text('0%'), findsOneWidget);
+    await refresh([{'status': 'PROCESSED', 'workers_count': 5, 'assigned_count': 3}]);
+    expect(find.text('3 из 5', findRichText: true), findsOneWidget);
+    expect(find.text('60%'), findsOneWidget);
+  });
+
   testWidgets('analytics retries, handles zero demand and scales on narrow phones', (tester) async {
     tester.view.physicalSize = const Size(320, 700);
     tester.view.devicePixelRatio = 1;
@@ -456,8 +525,9 @@ void _overviewCases() {
     }];
     await tester.tap(find.byTooltip('Обновить'));
     await tester.pumpAndSettle();
-    expect(find.text('Все места заняты'), findsOneWidget);
-    expect(find.text('100%'), findsWidgets);
+    expect(find.text('Нет заявок на подбор'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.textContaining('Не хватает'), findsNothing);
     await tester.drag(find.byType(ListView), const Offset(0, -1200));
     await tester.pumpAndSettle();
     expect(find.text('Не указан'), findsOneWidget);

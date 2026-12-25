@@ -8,7 +8,7 @@ class DisplayPreferences extends ChangeNotifier {
     : _scale = _validScale(initialScale ?? _readScale());
 
   static final instance = DisplayPreferences();
-  static const scales = [90, 100, 110, 120];
+  static const scales = [80, 90, 100, 110, 120];
   static const _scaleKey = 'gpm.display.text-scale.v1';
 
   final bool persist;

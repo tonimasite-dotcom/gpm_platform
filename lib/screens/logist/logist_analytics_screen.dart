@@ -171,14 +171,28 @@ class _Staffing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final needed = data.requiredWorkers;
-    final assigned = data.assignedWorkers;
-    final remaining = data.workerShortage;
-    final fraction = needed > 0 ? (assigned / needed).clamp(0.0, 1.0) : 0.0;
-    final percent = remaining > 0
-        ? (fraction * 100).round().clamp(0, 99)
-        : 100;
-    final label = needed > 0 ? '$percent%' : '—';
+    final (:count, :needed, :assigned) = data.openRecruitment;
+    if (count == 0) {
+      return const DecoratedBox(
+        decoration: _panel,
+        child: Padding(
+          padding: EdgeInsets.all(18),
+          child: Row(
+            children: [
+              GpmLineIcon(GpmGlyph.team, size: 22, color: _mintInk),
+              SizedBox(width: 10),
+              Expanded(child: Text('Нет заявок на подбор')),
+            ],
+          ),
+        ),
+      );
+    }
+    final remaining = needed - assigned;
+    final fraction = assigned / needed;
+    // Rounding must not show a full team while a position is still open.
+    final percent = (fraction * 100).round().clamp(0, 99);
+    final label = '$percent%';
+    final noun = pluralRu(count, 'заявка', 'заявки', 'заявок');
     return DecoratedBox(
       decoration: const BoxDecoration(
         borderRadius: BorderRadius.all(Radius.circular(18)),
@@ -197,11 +211,11 @@ class _Staffing extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Tooltip(
-                    message: 'Назначенные и требуемые места по всем заказам',
+                  Tooltip(
+                    message: 'Сколько мест занято в заявках с открытым набором',
                     child: Text(
-                      'Назначено',
-                      style: TextStyle(color: Color(0xffd0f7ec), fontWeight: FontWeight.w600),
+                      'Идет набор · $count $noun',
+                      style: const TextStyle(color: Color(0xffd0f7ec), fontWeight: FontWeight.w600),
                     ),
                   ),
                   const SizedBox(height: 3),
@@ -226,25 +240,23 @@ class _Staffing extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                     decoration: BoxDecoration(
-                      color: remaining > 0 ? GpmColors.yellowSoft : GpmColors.mint,
+                      color: GpmColors.yellowSoft,
                       borderRadius: BorderRadius.circular(9),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        GpmLineIcon(
+                        const GpmLineIcon(
                           GpmGlyph.team,
                           size: 16,
-                          color: remaining > 0 ? GpmColors.yellowInk : GpmColors.business,
+                          color: GpmColors.yellowInk,
                         ),
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            needed == 0
-                                ? 'Нет заявок на подбор'
-                                : remaining > 0 ? 'Не хватает $remaining' : 'Все места заняты',
-                            style: TextStyle(
-                              color: remaining > 0 ? GpmColors.yellowInk : GpmColors.business,
+                            'Не хватает $remaining',
+                            style: const TextStyle(
+                              color: GpmColors.yellowInk,
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                             ),
@@ -259,7 +271,7 @@ class _Staffing extends StatelessWidget {
             const SizedBox(width: 10),
             Semantics(
               label: 'Укомплектованность',
-              value: needed > 0 ? label : 'Нет данных',
+              value: label,
               excludeSemantics: true,
               child: SizedBox.square(
                 dimension: 92,
@@ -616,17 +628,41 @@ class _AnalyticsData {
   int get shiftOrders =>
       orders.where((order) => order['work_mode'] == 'shift').length;
 
-  int get requiredWorkers =>
-      orders.fold(0, (sum, order) => sum + _readInt(order['workers_count']));
-
-  int get assignedWorkers => orders.fold(0, (sum, order) {
-    final ids = order['assigned_worker_ids'];
-    return sum + (ids is List ? ids.length : 0);
-  });
-
-  int get workerShortage {
-    final value = requiredWorkers - assignedWorkers;
-    return value < 0 ? 0 : value;
+  // Count places per order. A full team cannot offset vacancies elsewhere.
+  ({int count, int needed, int assigned}) get openRecruitment {
+    var count = 0;
+    var needed = 0;
+    var assigned = 0;
+    final now = DateTime.now();
+    for (final order in orders) {
+      if (order['status'] != 'PROCESSED' ||
+          order['moderation_parent_id'] != null ||
+          order['recruitment_closed_at'] != null) {
+        continue;
+      }
+      final places = _readInt(order['workers_count']);
+      if (places <= 0) continue;
+      final start = DateTime.tryParse(order['scheduled_at']?.toString() ?? '');
+      final hours = _readInt(order['hours']);
+      if (start != null &&
+          hours > 0 &&
+          !start.add(Duration(hours: hours)).isAfter(now)) {
+        continue;
+      }
+      final ids = order['assigned_worker_ids'];
+      final taken = ids is List
+          ? ids.nonNulls
+                .map((id) => id.toString().trim())
+                .where((id) => id.isNotEmpty)
+                .toSet()
+                .length
+          : _readInt(order['assigned_count']);
+      if (taken < 0 || taken >= places) continue;
+      count++;
+      needed += places;
+      assigned += taken;
+    }
+    return (count: count, needed: needed, assigned: assigned);
   }
 
   int get averageRate {
