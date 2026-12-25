@@ -107,9 +107,9 @@ class _ProfileApi extends GpmApiService {
   }
 }
 
-typedef _Capture = Future<void> Function(WidgetTester, GlobalKey, String);
+typedef ProfileCapture = Future<void> Function(WidgetTester, GlobalKey, String);
 
-void registerProfileReview(_Capture capture) {
+void registerProfileReview(ProfileCapture capture) {
   for (final (width, height, size) in [
     (360.0, 800.0, 'mobile'),
     (1280.0, 860.0, 'desktop'),
