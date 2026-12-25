@@ -74,16 +74,16 @@ class WorkerOrderShortcuts extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-        if (constraints.maxWidth < 292 * scale) {
+        if (constraints.maxWidth < 296 * scale) {
           return Column(children: [guide, const SizedBox(height: 6), promo]);
         }
         // Give the two-line offer a little more room on narrow phones.
-        final narrow = constraints.maxWidth < 380 * scale;
+        final narrow = constraints.maxWidth < 344 * scale;
         return Row(
           children: [
-            Expanded(flex: narrow ? 9 : 1, child: guide),
+            Expanded(flex: narrow ? 7 : 1, child: guide),
             const SizedBox(width: 8),
-            Expanded(flex: narrow ? 11 : 1, child: promo),
+            Expanded(flex: narrow ? 9 : 1, child: promo),
           ],
         );
       },

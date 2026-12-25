@@ -80,13 +80,13 @@ class WorkerReferralPromoCard extends StatelessWidget {
     icon: Icons.card_giftcard,
     title: 'Приведи друга',
     onTap: onTap,
-    reward: const Text(
+    reward: Text(
       'и получи 5 000 ₽',
-      key: Key('worker_referral_promo_cta'),
+      key: const Key('worker_referral_promo_cta'),
       style: TextStyle(
         color: GpmColors.redInk,
         fontWeight: FontWeight.w800,
-        fontSize: 13,
+        fontSize: MediaQuery.sizeOf(context).width >= 600 ? 15 : 13,
         height: 1.2,
       ),
     ),

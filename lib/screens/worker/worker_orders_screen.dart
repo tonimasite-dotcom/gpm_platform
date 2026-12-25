@@ -248,12 +248,22 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
               ),
             ),
           ),
-          const TabBar(
-            tabs: [
-              Tab(text: 'Доступные'),
-              Tab(text: 'Мои'),
-              Tab(text: 'История'),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // Reserve room for the longest label with the current font size.
+              final em = MediaQuery.textScalerOf(context).scale(15);
+              final scroll = constraints.maxWidth / 3 < 6 * em + 16;
+              return TabBar(
+                isScrollable: scroll,
+                tabAlignment: scroll ? TabAlignment.center : TabAlignment.fill,
+                labelPadding: const EdgeInsets.symmetric(horizontal: 8),
+                tabs: const [
+                  Tab(text: 'Доступные'),
+                  Tab(text: 'Мои'),
+                  Tab(text: 'История'),
+                ],
+              );
+            },
           ),
           Expanded(
             child: TabBarView(

@@ -46,7 +46,7 @@ class WorkerOrderShortcut extends StatelessWidget {
               constraints: const BoxConstraints(minHeight: 52),
               child: Padding(
                 padding: EdgeInsets.symmetric(
-                  horizontal: tight ? 7 : 14,
+                  horizontal: tight ? 6 : 14,
                   vertical: 8,
                 ),
                 child: Row(

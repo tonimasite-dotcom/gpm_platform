@@ -181,6 +181,13 @@ void main() {
             inInclusiveRange(48, 60),
           );
         }
+        if (config.$1 == 360) {
+          await tester.tap(find.text('Все'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('История'));
+          await tester.pumpAndSettle();
+          expect(find.text('История пуста'), findsOneWidget);
+        }
         await captureGold(
           tester,
           key,
@@ -194,6 +201,10 @@ void main() {
         expect(find.byType(OrderPushBell), findsOneWidget);
         expect(find.byTooltip('Выйти').hitTestable(), findsOneWidget);
         if (config.$3 == 1) {
+          expect(
+            tester.getSize(find.text('и получи 5 000 ₽')).height,
+            lessThanOrEqualTo(20),
+          );
           expect(
             tester.getCenter(guide).dy,
             closeTo(
