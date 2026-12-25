@@ -89,7 +89,7 @@ void main() {
     expect(find.text('3 500 ₽'), findsOneWidget);
     expect(find.text('Друг отработал 10 смен'), findsOneWidget);
     expect(find.text('5 000 ₽'), findsOneWidget);
-    expect(find.byIcon(Icons.card_giftcard), findsOneWidget);
+    expect(find.byKey(const Key('worker_referral_promo_cta')), findsOneWidget);
     expect(find.byIcon(Icons.card_giftcard_rounded), findsOneWidget);
     expect(find.text('@GPMHRDaria'), findsOneWidget);
     expect(find.text('@GpmHREkaterina'), findsOneWidget);

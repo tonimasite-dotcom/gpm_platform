@@ -65,7 +65,6 @@ class WorkerOrderShortcuts extends StatelessWidget {
   Widget build(BuildContext context) {
     final guide = WorkerOrderShortcut(
       title: 'Как начать работу',
-      icon: Icons.map_outlined,
       onTap: () => _openGuide(context),
     );
     final promo = WorkerReferralPromoCard(
@@ -78,12 +77,12 @@ class WorkerOrderShortcuts extends StatelessWidget {
           return Column(children: [guide, const SizedBox(height: 6), promo]);
         }
         // Give the two-line offer a little more room on narrow phones.
-        final narrow = constraints.maxWidth < 344 * scale;
+        final narrow = constraints.maxWidth < 420 * scale;
         return Row(
           children: [
-            Expanded(flex: narrow ? 7 : 1, child: guide),
+            Expanded(flex: narrow ? 44 : 1, child: guide),
             const SizedBox(width: 8),
-            Expanded(flex: narrow ? 9 : 1, child: promo),
+            Expanded(flex: narrow ? 56 : 1, child: promo),
           ],
         );
       },

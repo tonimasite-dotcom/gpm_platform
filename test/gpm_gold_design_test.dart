@@ -9,6 +9,7 @@ import 'package:gpm_platform/services/gpm_api_service.dart';
 import 'package:gpm_platform/screens/worker/worker_home_screen.dart';
 import 'package:gpm_platform/screens/worker/worker_order_push_button.dart';
 import 'package:gpm_platform/screens/worker/worker_referral_promo.dart';
+import 'package:gpm_platform/screens/worker/worker_shortcut_art.dart';
 import 'package:gpm_platform/theme/gpm_theme.dart';
 import 'package:gpm_platform/widgets/gpm_logo.dart';
 import 'package:gpm_platform/widgets/adaptive_buttons.dart';
@@ -137,6 +138,8 @@ void main() {
     (320.0, 640.0, 1.0, true),
     (360.0, 800.0, 1.0, true),
     (390.0, 844.0, 1.0, false),
+    (412.0, 890.0, 1.2, true),
+    (768.0, 1024.0, 1.0, true),
     (1280.0, 800.0, 1.0, true),
     (1280.0, 800.0, 1.0, false),
     (320.0, 700.0, 2.0, false),
@@ -205,7 +208,31 @@ void main() {
             inInclusiveRange(48, 60),
           );
         }
+        Finder illustration(bool gift) => find.byWidgetPredicate((w) =>
+            w is CustomPaint && w.painter is WorkerShortcutPainter &&
+            (w.painter! as WorkerShortcutPainter).gift == gift);
+        final map = illustration(false);
+        final gift = illustration(true);
+        expect(map.hitTestable(), findsOneWidget);
+        expect(gift.hitTestable(), findsOneWidget);
+        final cta = find.byKey(const Key('worker_referral_promo_cta'));
+        for (final (label, art) in [
+          (find.text('Как начать работу'), map),
+          (find.text('Приведи друга'), gift),
+          (cta, gift),
+        ]) {
+          expect(tester.getRect(label).right, lessThanOrEqualTo(tester.getRect(art).left));
+        }
+        if (config.$3 == 2) {
+          expect(tester.getRect(map).bottom, lessThan(tester.getRect(gift).top));
+        } else {
+          expect(tester.getCenter(map).dy, closeTo(tester.getCenter(gift).dy, 1));
+        }
+        if (config.$1 >= 768) {
+          expect(tester.getCenter(cta).dy, closeTo(tester.getCenter(find.text('Приведи друга')).dy, 1));
+        }
         if (config.$1 == 360) {
+          await captureGold(tester, key, 'shortcuts_360');
           await tester.tap(find.text('Все'));
           await tester.pumpAndSettle();
           await tester.tap(find.text('История'));
@@ -237,7 +264,7 @@ void main() {
             ),
           );
         }
-        await tester.tap(guide);
+        await tester.tap(config.$4 ? map : guide);
         await tester.pumpAndSettle();
         expect(find.text('Проверить документы'), findsOneWidget);
         expect(find.text('Отметить смену'), findsOneWidget);
@@ -345,7 +372,7 @@ void main() {
           );
           await tester.pumpAndSettle();
         }
-        await tester.tap(find.byKey(const Key('worker_referral_promo_cta')));
+        await tester.tap(config.$4 ? gift : cta);
         await tester.pumpAndSettle();
         expect(find.text('@GPMHRDaria'), findsOneWidget);
         expect(find.text('@GpmHREkaterina'), findsOneWidget);
