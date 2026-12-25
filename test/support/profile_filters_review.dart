@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gpm_platform/help/display_preferences.dart';
 import 'package:gpm_platform/main.dart' as app;
 import 'package:gpm_platform/screens/client/client_home_screen.dart';
+import 'package:gpm_platform/screens/logist/logist_analytics_screen.dart';
 import 'package:gpm_platform/screens/logist/logist_home_screen.dart';
 import 'package:gpm_platform/screens/worker/worker_home_screen.dart';
 import 'package:gpm_platform/screens/worker/worker_order_push_button.dart';
@@ -16,6 +18,7 @@ const _longName = 'Александров-Воскресенский Конст�
 
 class _ProfileApi extends GpmApiService {
   _ProfileApi(this.role);
+  bool admin = false;
   final app.DevRole role;
 
   @override
@@ -28,7 +31,7 @@ class _ProfileApi extends GpmApiService {
   Future<Map<String, dynamic>> getMyProfile() async => {
     'display_name': switch (role) {
       app.DevRole.worker => 'Иванов Максим Игоревич',
-      app.DevRole.logist => 'Петрова Анна Сергеевна',
+      app.DevRole.logist => admin ? 'Демо Администратор' : 'Петрова Анна Сергеевна',
       app.DevRole.client => 'Соколов Павел Андреевич',
     },
     'phone': '+70000000001',
@@ -45,14 +48,45 @@ class _ProfileApi extends GpmApiService {
     'payout_method': 'card',
     if (role == app.DevRole.logist) ...{
       'is_gpm_company_logist': true,
-      'crm_logist_id': 42,
-      'is_gpm_admin': true,
+      'crm_logist_id': admin ? 1 : 42,
+      'is_gpm_admin': admin,
     },
   };
 
+  // Keep the worker's single offer independent of the staffing examples.
+  static const _crews = [
+    ('PROCESSED', 4, 3, 2), ('PROCESSED', 2, 2, 0), ('PROCESSED', 3, 2, 1),
+    ('NEW', 2, 0, 0), ('PROCESSED', 2, 2, 0), ('IN_PROCESS', 3, 3, 0),
+    ('IN_PROCESS', 2, 2, 0), ('DONE_PENDING', 2, 2, 0), ('IN_PROCESS', 3, 3, 0),
+    ('PROCESSED', 2, 1, 0),
+  ];
+
+  final _today = DateTime.now();
+
   @override
   Future<List<Map<String, dynamic>>> getOrders() async => [
-    if (role != app.DevRole.client)
+    if (role == app.DevRole.logist)
+      for (final (i, crew) in _crews.indexed)
+        {
+          'id': 'demo-$i',
+          'external_order_id': '10$i/26',
+          'title': 'Заявка № 10$i/26',
+          'source': 'external',
+          'status': crew.$1,
+          'city': 'Москва',
+          'address': 'Тестовая улица, ${12 + i}',
+          'workers_count': crew.$2,
+          'assigned_worker_ids': [for (var j = 0; j < crew.$3; j++) 'demo-$j'],
+          'work_mode': i == 2 || i == 7 ? 'shift' : 'rate',
+          'price_per_hour': i == 2 || i == 7 ? 3400 : 650,
+          'hours': 4,
+          'created_at': _today.subtract(Duration(hours: i)).toIso8601String(),
+          'scheduled_at': DateTime(
+            _today.year, _today.month, _today.day + (i < 5 ? 1 + i ~/ 2 : i == 9 ? 4 : -1),
+            9 + 3 * (i % 2),
+          ).toIso8601String(),
+        },
+    if (role == app.DevRole.worker)
       {
         'id': 'demo-filter',
         'title': 'Разгрузка на складе',
@@ -71,7 +105,33 @@ class _ProfileApi extends GpmApiService {
   Future<List<Map<String, dynamic>>> getOrdersForWorker(String workerId) => getOrders();
 
   @override
-  Future<List<Map<String, dynamic>>> getApplicationsForOrder(String orderId) async => [];
+  Future<List<Map<String, dynamic>>> getApplicationsForOrder(String orderId) async {
+    if (role != app.DevRole.logist) return [];
+    final crew = _crews[int.parse(orderId.split('-').last)];
+    return [
+      for (var j = 0; j < crew.$3 + crew.$4; j++)
+        {
+          'id': '$orderId-$j',
+          'worker_id': 'demo-$j',
+          'worker_name': 'Исполнитель ${j + 1}',
+          'status': j < crew.$3 ? 'APPROVED' : 'PENDING',
+        },
+    ];
+  }
+
+  @override
+  Future<Map<String, dynamic>> getOrderAttendance(String orderId) async => {
+    'order_id': orderId,
+    'attendance': [
+      if (role == app.DevRole.logist)
+        for (var j = 0; j < _crews[int.parse(orderId.split('-').last)].$3; j++)
+          {
+            'worker_account_id': 'demo-$j',
+            'worker_name': 'Исполнитель ${j + 1}',
+            'status': 'not_started',
+          },
+    ],
+  };
 
   @override
   Future<Map<String, dynamic>> getWorkerDirectory({
@@ -110,6 +170,7 @@ class _ProfileApi extends GpmApiService {
 typedef ProfileCapture = Future<void> Function(WidgetTester, GlobalKey, String);
 
 void registerProfileReview(ProfileCapture capture) {
+  _overviewCases();
   for (final (width, height, size) in [
     (360.0, 800.0, 'mobile'),
     (1280.0, 860.0, 'desktop'),
@@ -121,7 +182,12 @@ void registerProfileReview(ProfileCapture capture) {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
-        app.gpmApi = _ProfileApi(role);
+        final api = _ProfileApi(role);
+        app.gpmApi = api;
+        final scale = DisplayPreferences.instance;
+        final saved = scale.scale;
+        scale.setScale(100);
+        addTearDown(() => scale.setScale(saved));
         app.chatService = ChatService(api: app.gpmApi);
         final key = GlobalKey();
         var documents = false;
@@ -134,6 +200,7 @@ void registerProfileReview(ProfileCapture capture) {
               locale: const Locale('ru', 'RU'),
               supportedLocales: const [Locale('ru', 'RU')],
               localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              builder: (context, child) => DisplayTextScale(child: child!),
               theme: buildGpmTheme().copyWith(
                 platform: size == 'desktop' ? TargetPlatform.windows : TargetPlatform.android,
                 visualDensity: size == 'desktop'
@@ -203,6 +270,13 @@ void registerProfileReview(ProfileCapture capture) {
           expect(find.textContaining('На выбранную дату'), findsOneWidget);
         }
         if (role == app.DevRole.logist) {
+          expect(find.text('Внешняя'), findsNothing);
+          await shot('logorders');
+          await tap(find.text('Заявка № 100/26'));
+          expect(find.text('Заявка № 100/26'), findsOneWidget);
+          expect(find.textContaining('внешняя система'), findsNothing);
+          await shot('details');
+          await tap(find.byType(BackButton));
           await tap(find.byKey(const Key('logist_publication_dates')));
           await shot('dates');
           final start = find.widgetWithText(TextField, 'С даты');
@@ -216,6 +290,27 @@ void registerProfileReview(ProfileCapture capture) {
           await shot('range');
           await tap(find.text('Применить'));
           expect(find.text('Сбросить даты'), findsOneWidget);
+          await tap(find.text('Аналитика'));
+          expect(find.text('Внешние'), findsNothing);
+          expect(find.text('80%'), findsWidgets);
+          expect(find.text('Не хватает 5'), findsOneWidget);
+          expect(find.text('1200 ₽'), findsOneWidget);
+          expect(find.text('23'), findsOneWidget);
+          await shot('analytics');
+          await tap(find.byTooltip('Обновить'));
+          expect(find.text('80%'), findsWidgets);
+          if (size == 'desktop') {
+            scale.setScale(120);
+            await tester.pumpAndSettle();
+          }
+          final feed = find.byType(ListView);
+          await tester.drag(feed, const Offset(0, -1200));
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Внешняя'), findsNothing);
+          expect(find.text('За смену'), findsOneWidget);
+          await shot('modes');
+          scale.setScale(100);
+          await tester.pumpAndSettle();
           await tap(find.text('Исполнители'));
           expect(find.text('Проверка документов'), findsOneWidget);
           expect(find.textContaining('уведомления о паспортах'), findsNothing);
@@ -243,7 +338,28 @@ void registerProfileReview(ProfileCapture capture) {
         }
         await tap(find.text('Профиль'));
         expect(find.text('Проверка документов'), findsNothing);
+        expect(find.text('Управление логистами'), findsNothing);
+        expect(find.text('Кабинет логиста'), findsNothing);
+        expect(find.text('Настройки отображения'), findsNothing);
+        expect(find.text('Масштаб'), findsOneWidget);
+        final minus = find.byTooltip('Уменьшить текст');
+        final plus = find.byTooltip('Увеличить текст');
         if (role == app.DevRole.worker) {
+          await Scrollable.ensureVisible(tester.element(plus), alignment: 0.5);
+        }
+        await tester.pumpAndSettle();
+        expect(tester.getCenter(minus).dy, closeTo(tester.getCenter(find.text('Масштаб')).dy, 1));
+        await tap(plus);
+        expect(find.text('110%'), findsOneWidget);
+        await tap(plus);
+        expect(find.text('120%'), findsOneWidget);
+        await tap(minus);
+        await tap(minus);
+        expect(find.text('100%'), findsOneWidget);
+        if (role == app.DevRole.worker) {
+          await Scrollable.ensureVisible(tester.element(plus), alignment: 0.1);
+          await tester.pumpAndSettle();
+          await shot('scale');
           await Scrollable.ensureVisible(
             tester.element(find.text('Основные данные')),
             alignment: 0.06,
@@ -269,6 +385,13 @@ void registerProfileReview(ProfileCapture capture) {
           }
         }
         await shot(role.name);
+        if (role == app.DevRole.logist) {
+          api.admin = true;
+          await tap(find.text('Заказы'));
+          await tap(find.text('Профиль'));
+          expect(find.text('Управление логистами'), findsOneWidget);
+          await shot('admin');
+        }
         if (role == app.DevRole.client) {
           await tap(find.text('Юрлицо'));
           expect(find.text('Название компании'), findsOneWidget);
@@ -282,4 +405,62 @@ void registerProfileReview(ProfileCapture capture) {
       });
     }
   }
+}
+
+class _OverviewApi extends GpmApiService {
+  bool offline = true;
+  List<Map<String, dynamic>> rows = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> getOrders() async {
+    if (offline) throw StateError('offline');
+    return rows;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getApplicationsForOrder(String orderId) async => [];
+}
+
+void _overviewCases() {
+  testWidgets('analytics retries, handles zero demand and scales on narrow phones', (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
+    final api = _OverviewApi();
+    app.gpmApi = api;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildGpmTheme(),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(1.5)),
+        child: child!,
+      ),
+      home: const Scaffold(body: LogistAnalyticsScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Не удалось загрузить аналитику'), findsOneWidget);
+    api.offline = false;
+    await tester.tap(find.text('Повторить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Нет заявок на подбор'), findsOneWidget);
+    expect(find.text('100%'), findsNothing);
+    api.rows = [{
+      'id': 'demo',
+      'status': 'DONE_PENDING',
+      'source': 'crm',
+      'title': 'Длинное название заявки без указанного формата работ',
+      'workers_count': 2,
+      'assigned_worker_ids': ['a', 'b'],
+      'scheduled_at': DateTime.now().add(const Duration(days: 1)).toIso8601String(),
+    }];
+    await tester.tap(find.byTooltip('Обновить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Все места заняты'), findsOneWidget);
+    expect(find.text('100%'), findsWidgets);
+    await tester.drag(find.byType(ListView), const Offset(0, -1200));
+    await tester.pumpAndSettle();
+    expect(find.text('Не указан'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

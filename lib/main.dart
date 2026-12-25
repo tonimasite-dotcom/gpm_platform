@@ -285,6 +285,7 @@ const _longName = 'Александров-Воскресенский Конст�
 
 class _ProfileApi extends GpmApiService {
   _ProfileApi(this.role);
+  bool admin = Uri.base.queryParameters['profile'] == 'admin';
   final DevRole role;
 
   @override
@@ -297,7 +298,7 @@ class _ProfileApi extends GpmApiService {
   Future<Map<String, dynamic>> getMyProfile() async => {
     'display_name': switch (role) {
       DevRole.worker => 'Иванов Максим Игоревич',
-      DevRole.logist => 'Петрова Анна Сергеевна',
+      DevRole.logist => admin ? 'Демо Администратор' : 'Петрова Анна Сергеевна',
       DevRole.client => 'Соколов Павел Андреевич',
     },
     'phone': '+70000000001',
@@ -314,15 +315,46 @@ class _ProfileApi extends GpmApiService {
     'payout_method': 'card',
     if (role == DevRole.logist) ...{
       'is_gpm_company_logist': true,
-      'crm_logist_id': 42,
-      'is_gpm_admin': true,
+      'crm_logist_id': admin ? 1 : 42,
+      'is_gpm_admin': admin,
     },
     ..._edits,
   };
 
+  // Keep the worker's single offer independent of the staffing examples.
+  static const _crews = [
+    ('PROCESSED', 4, 3, 2), ('PROCESSED', 2, 2, 0), ('PROCESSED', 3, 2, 1),
+    ('NEW', 2, 0, 0), ('PROCESSED', 2, 2, 0), ('IN_PROCESS', 3, 3, 0),
+    ('IN_PROCESS', 2, 2, 0), ('DONE_PENDING', 2, 2, 0), ('IN_PROCESS', 3, 3, 0),
+    ('PROCESSED', 2, 1, 0),
+  ];
+
+  final _today = DateTime.now();
+
   @override
   Future<List<Map<String, dynamic>>> getOrders() async => [
-    if (role != DevRole.client)
+    if (role == DevRole.logist)
+      for (final (i, crew) in _crews.indexed)
+        {
+          'id': 'demo-$i',
+          'external_order_id': '10$i/26',
+          'title': 'Заявка № 10$i/26',
+          'source': 'external',
+          'status': crew.$1,
+          'city': 'Москва',
+          'address': 'Тестовая улица, ${12 + i}',
+          'workers_count': crew.$2,
+          'assigned_worker_ids': [for (var j = 0; j < crew.$3; j++) 'demo-$j'],
+          'work_mode': i == 2 || i == 7 ? 'shift' : 'rate',
+          'price_per_hour': i == 2 || i == 7 ? 3400 : 650,
+          'hours': 4,
+          'created_at': _today.subtract(Duration(hours: i)).toIso8601String(),
+          'scheduled_at': DateTime(
+            _today.year, _today.month, _today.day + (i < 5 ? 1 + i ~/ 2 : i == 9 ? 4 : -1),
+            9 + 3 * (i % 2),
+          ).toIso8601String(),
+        },
+    if (role == DevRole.worker)
       {
         'id': 'demo-filter',
         'title': 'Разгрузка на складе',
@@ -341,7 +373,33 @@ class _ProfileApi extends GpmApiService {
   Future<List<Map<String, dynamic>>> getOrdersForWorker(String workerId) => getOrders();
 
   @override
-  Future<List<Map<String, dynamic>>> getApplicationsForOrder(String orderId) async => [];
+  Future<List<Map<String, dynamic>>> getApplicationsForOrder(String orderId) async {
+    if (role != DevRole.logist) return [];
+    final crew = _crews[int.parse(orderId.split('-').last)];
+    return [
+      for (var j = 0; j < crew.$3 + crew.$4; j++)
+        {
+          'id': '$orderId-$j',
+          'worker_id': 'demo-$j',
+          'worker_name': 'Исполнитель ${j + 1}',
+          'status': j < crew.$3 ? 'APPROVED' : 'PENDING',
+        },
+    ];
+  }
+
+  @override
+  Future<Map<String, dynamic>> getOrderAttendance(String orderId) async => {
+    'order_id': orderId,
+    'attendance': [
+      if (role == DevRole.logist)
+        for (var j = 0; j < _crews[int.parse(orderId.split('-').last)].$3; j++)
+          {
+            'worker_account_id': 'demo-$j',
+            'worker_name': 'Исполнитель ${j + 1}',
+            'status': 'not_started',
+          },
+    ],
+  };
 
   @override
   Future<Map<String, dynamic>> getWorkerDirectory({
@@ -388,7 +446,10 @@ class _ProfileApi extends GpmApiService {
   Future<List<Map<String, dynamic>>> getWorkerVerificationQueue() async => [];
 
   @override
-  Future<List<Map<String, dynamic>>> getAdminLogists() async => [await getMyProfile()];
+  Future<List<Map<String, dynamic>>> getAdminLogists() async {
+    if (role != DevRole.logist || !admin) throw StateError('Нет доступа');
+    return [await getMyProfile()];
+  }
 
   @override
   Future<Map<String, dynamic>?> getWorkerProfile(String workerId) async {

@@ -495,7 +495,6 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
     final color = orderStatusColor(order['status']);
     final pendingCount = order['pending_applications_count'] ?? 0;
     final assignedCount = order['assigned_count'] ?? 0;
-    final isExternalOrder = gpmApi.isExternalOrder(order);
 
     return Card(
       shape: orderCardShape,
@@ -512,10 +511,6 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
-                if (isExternalOrder) ...[
-                  const _StatusPill(text: 'Внешняя', color: Colors.indigo),
-                  const SizedBox(width: 6),
-                ],
                 _StatusPill(text: status, color: color),
               ],
             ),
@@ -995,19 +990,6 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
               title,
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
-            if (isExternalOrder) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  const _StatusPill(
-                    text: 'Источник: внешняя система',
-                    color: Colors.indigo,
-                  ),
-                ],
-              ),
-            ],
             if (formatOrderPublishedAt(order['terms_changed_at']) != null) ...[
               const SizedBox(height: 8),
               OrderPublishedAtMarker(

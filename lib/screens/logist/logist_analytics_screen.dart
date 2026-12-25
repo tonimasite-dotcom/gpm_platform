@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../main.dart' show gpmApi;
+import '../../theme/gpm_theme.dart';
 import '../../utils/order_display.dart';
+import '../../widgets/gpm_line_icon.dart';
 
 class LogistAnalyticsScreen extends StatefulWidget {
   const LogistAnalyticsScreen({super.key});
@@ -21,7 +23,6 @@ class _LogistAnalyticsScreenState extends State<LogistAnalyticsScreen> {
 
   Future<_AnalyticsData> _load() async {
     final orders = await gpmApi.getOrders();
-    final applicationsByOrder = <String, int>{};
     var totalApplications = 0;
     var pendingApplications = 0;
 
@@ -29,7 +30,6 @@ class _LogistAnalyticsScreenState extends State<LogistAnalyticsScreen> {
       final id = order['id']?.toString() ?? '';
       if (id.isEmpty) continue;
       final applications = await gpmApi.getApplicationsForOrder(id);
-      applicationsByOrder[id] = applications.length;
       totalApplications += applications.length;
       pendingApplications += applications
           .where((application) => application['status'] == 'PENDING')
@@ -38,16 +38,21 @@ class _LogistAnalyticsScreenState extends State<LogistAnalyticsScreen> {
 
     return _AnalyticsData(
       orders: orders,
-      applicationsByOrder: applicationsByOrder,
       totalApplications: totalApplications,
       pendingApplications: pendingApplications,
     );
   }
 
-  void _refresh() {
+  Future<void> _refresh() async {
+    final request = _load();
     setState(() {
-      _future = _load();
+      _future = request;
     });
+    try {
+      await request;
+    } catch (_) {
+      // The FutureBuilder shows the retry action for this request.
+    }
   }
 
   @override
@@ -55,173 +60,239 @@ class _LogistAnalyticsScreenState extends State<LogistAnalyticsScreen> {
     return FutureBuilder<_AnalyticsData>(
       future: _future,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
-
-        if (snapshot.hasError) {
+        if (snapshot.hasError || !snapshot.hasData) {
           return Center(
-            child: Text('Ошибка загрузки аналитики: ${snapshot.error}'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Не удалось загрузить аналитику'),
+                TextButton(onPressed: _refresh, child: const Text('Повторить')),
+              ],
+            ),
           );
         }
-
-        final data = snapshot.data ?? _AnalyticsData.empty();
-
-        return RefreshIndicator(
-          onRefresh: () async => _refresh(),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-            children: [
-              Row(
+        final data = snapshot.requireData;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            final wide = constraints.maxWidth >= 800 && scale <= 1.4;
+            final compact = constraints.maxWidth < 345 || scale > 1.1;
+            final staffing = _Staffing(data);
+            final highlights = _Highlights(data, compact: compact);
+            final statuses = _Statuses(data);
+            final modes = _WorkModes(data);
+            final upcoming = _UpcomingOrders(data);
+            return RefreshIndicator(
+              onRefresh: _refresh,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(wide ? 24 : 14, 6, wide ? 24 : 14, 24),
                 children: [
-                  Expanded(
-                    child: Text(
-                      'Аналитика',
-                      style: Theme.of(context).textTheme.headlineSmall,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Аналитика',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Обновить',
+                        onPressed: snapshot.connectionState == ConnectionState.waiting
+                            ? null
+                            : _refresh,
+                        icon: const Icon(Icons.refresh_rounded, color: GpmColors.business),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  if (wide) ...[
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(flex: 2, child: staffing),
+                          const SizedBox(width: 14),
+                          Expanded(flex: 3, child: highlights),
+                        ],
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Обновить',
-                    onPressed: _refresh,
-                    icon: const Icon(Icons.refresh),
-                  ),
+                    const SizedBox(height: 14),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [statuses, const SizedBox(height: 14), modes],
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(flex: 3, child: upcoming),
+                      ],
+                    ),
+                  ] else ...[
+                    staffing,
+                    const SizedBox(height: 10),
+                    highlights,
+                    const SizedBox(height: 10),
+                    statuses,
+                    const SizedBox(height: 10),
+                    upcoming,
+                    const SizedBox(height: 10),
+                    modes,
+                  ],
                 ],
               ),
-              const SizedBox(height: 12),
-              _KpiGrid(data: data),
-              const SizedBox(height: 16),
-              _Section(
-                title: 'Статусы заказов',
-                child: _StatusBreakdown(data: data),
-              ),
-              const SizedBox(height: 16),
-              _Section(
-                title: 'Загрузка исполнителями',
-                child: _WorkforcePanel(data: data),
-              ),
-              const SizedBox(height: 16),
-              _Section(
-                title: 'Источники и формат работ',
-                child: _SourceAndModePanel(data: data),
-              ),
-              const SizedBox(height: 16),
-              _Section(
-                title: 'Ближайшие заявки',
-                child: _UpcomingOrders(data: data),
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
   }
 }
 
-class _KpiGrid extends StatelessWidget {
+const _subtle = Color(0xff506575);
+const _mintInk = Color(0xff087366);
+const _amberInk = Color(0xff935008);
+const _panel = BoxDecoration(
+  color: GpmColors.surface,
+  borderRadius: BorderRadius.all(Radius.circular(16)),
+  border: Border.fromBorderSide(BorderSide(color: GpmColors.softLine)),
+);
+
+class _Staffing extends StatelessWidget {
+  const _Staffing(this.data);
   final _AnalyticsData data;
 
-  const _KpiGrid({required this.data});
-
   @override
   Widget build(BuildContext context) {
-    return GridView.count(
-      crossAxisCount: MediaQuery.of(context).size.width > 720 ? 4 : 2,
-      childAspectRatio: MediaQuery.of(context).size.width > 720 ? 2.4 : 1.75,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      crossAxisSpacing: 10,
-      mainAxisSpacing: 10,
-      children: [
-        _KpiCard(
-          icon: Icons.assignment_outlined,
-          label: 'Всего заказов',
-          value: data.totalOrders.toString(),
-          color: Colors.indigo,
-        ),
-        _KpiCard(
-          icon: Icons.cloud_done_outlined,
-          label: 'Внешние',
-          value: data.crmOrders.toString(),
-          color: Colors.blue,
-        ),
-        _KpiCard(
-          icon: Icons.groups_outlined,
-          label: 'Нужно людей',
-          value: data.requiredWorkers.toString(),
-          color: Colors.orange,
-        ),
-        _KpiCard(
-          icon: Icons.how_to_reg_outlined,
-          label: 'Назначено',
-          value: data.assignedWorkers.toString(),
-          color: Colors.green,
-        ),
-        _KpiCard(
-          icon: Icons.mark_email_unread_outlined,
-          label: 'Отклики',
-          value: data.totalApplications.toString(),
-          color: Colors.purple,
-        ),
-        _KpiCard(
-          icon: Icons.pending_actions_outlined,
-          label: 'Ждут решения',
-          value: data.pendingApplications.toString(),
-          color: Colors.deepOrange,
-        ),
-        _KpiCard(
-          icon: Icons.payments_outlined,
-          label: 'Средняя ставка',
-          value: data.averageRate == 0 ? '-' : '${data.averageRate} ₽',
-          color: Colors.teal,
-        ),
-        _KpiCard(
-          icon: Icons.warning_amber_outlined,
-          label: 'Недобор',
-          value: data.workerShortage.toString(),
-          color: data.workerShortage > 0 ? Colors.red : Colors.green,
-        ),
-      ],
-    );
-  }
-}
-
-class _KpiCard extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color color;
-
-  const _KpiCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
+    final needed = data.requiredWorkers;
+    final assigned = data.assignedWorkers;
+    final remaining = data.workerShortage;
+    final fraction = needed > 0 ? (assigned / needed).clamp(0.0, 1.0) : 0.0;
+    final percent = remaining > 0
+        ? (fraction * 100).round().clamp(0, 99)
+        : 100;
+    final label = needed > 0 ? '$percent%' : '—';
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.black12),
+      decoration: const BoxDecoration(
+        borderRadius: BorderRadius.all(Radius.circular(18)),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xff0a514f), Color(0xff08756a)],
+        ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+        child: Row(
           children: [
-            Icon(icon, color: color),
-            Text(
-              value,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Tooltip(
+                    message: 'Назначенные и требуемые места по всем заказам',
+                    child: Text(
+                      'Назначено',
+                      style: TextStyle(color: Color(0xffd0f7ec), fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text.rich(
+                    TextSpan(
+                      text: '$assigned',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        height: 1.15,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: ' из $needed',
+                          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: remaining > 0 ? GpmColors.yellowSoft : GpmColors.mint,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        GpmLineIcon(
+                          GpmGlyph.team,
+                          size: 16,
+                          color: remaining > 0 ? GpmColors.yellowInk : GpmColors.business,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            needed == 0
+                                ? 'Нет заявок на подбор'
+                                : remaining > 0 ? 'Не хватает $remaining' : 'Все места заняты',
+                            style: TextStyle(
+                              color: remaining > 0 ? GpmColors.yellowInk : GpmColors.business,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall,
+            const SizedBox(width: 10),
+            Semantics(
+              label: 'Укомплектованность',
+              value: needed > 0 ? label : 'Нет данных',
+              excludeSemantics: true,
+              child: SizedBox.square(
+                dimension: 92,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Positioned.fill(
+                      child: CircularProgressIndicator(
+                        value: fraction,
+                        color: const Color(0xff87f1cc),
+                        backgroundColor: const Color(0x33ffffff),
+                        strokeWidth: 8,
+                        strokeCap: StrokeCap.round,
+                        strokeAlign: -1,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 65,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          label,
+                          style: const TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
@@ -230,87 +301,107 @@ class _KpiCard extends StatelessWidget {
   }
 }
 
-class _Section extends StatelessWidget {
-  final String title;
-  final Widget child;
-
-  const _Section({required this.title, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.black12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 12),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusBreakdown extends StatelessWidget {
+class _Highlights extends StatelessWidget {
+  const _Highlights(this.data, {required this.compact});
   final _AnalyticsData data;
-
-  const _StatusBreakdown({required this.data});
-
-  @override
-  Widget build(BuildContext context) {
-    final entries = data.statusCounts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    if (entries.isEmpty) return const Text('Заказов пока нет');
-
-    return Column(
-      children: entries
-          .map(
-            (entry) => _ProgressRow(
-              label: orderStatusText(entry.key),
-              value: entry.value,
-              total: data.totalOrders,
-              color: orderStatusColor(entry.key),
-            ),
-          )
-          .toList(),
-    );
-  }
-}
-
-class _WorkforcePanel extends StatelessWidget {
-  final _AnalyticsData data;
-
-  const _WorkforcePanel({required this.data});
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        _ProgressRow(
-          label: 'Назначено людей',
-          value: data.assignedWorkers,
-          total: data.requiredWorkers == 0 ? 1 : data.requiredWorkers,
-          color: Colors.green,
+    Widget item(Widget icon, String label, String value, Color tint) {
+      final badge = Container(
+        width: 34,
+        height: 34,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(11)),
+        child: icon,
+      );
+      final name = Text(
+        label,
+        style: const TextStyle(color: _subtle, fontSize: 12, fontWeight: FontWeight.w500),
+      );
+      final number = Text(
+        value,
+        style: const TextStyle(
+          fontSize: 19,
+          height: 1.24,
+          fontWeight: FontWeight.w800,
+          color: GpmColors.graphite,
         ),
-        _ProgressRow(
-          label: 'Недобор людей',
-          value: data.workerShortage,
-          total: data.requiredWorkers == 0 ? 1 : data.requiredWorkers,
-          color: data.workerShortage > 0 ? Colors.red : Colors.green,
-        ),
-        const SizedBox(height: 8),
-        Align(
+      );
+      return Expanded(
+        child: Container(
+          decoration: _panel,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
           alignment: Alignment.centerLeft,
-          child: Text(
-            'Отклики: ${data.totalApplications}, ждут решения: ${data.pendingApplications}',
+          child: compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(children: [badge, const SizedBox(width: 7), Expanded(child: number)]),
+                    const SizedBox(height: 6),
+                    name,
+                  ],
+                )
+              : Row(
+                  children: [
+                    badge,
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [number, const SizedBox(height: 2), name],
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      );
+    }
+
+    final rate = data.averageRate;
+    final waiting = data.pendingApplications > 0;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              item(
+                const GpmLineIcon(GpmGlyph.orders, color: Color(0xff3168a6), size: 20),
+                'Всего заказов', '${data.totalOrders}', const Color(0xffe6f1ff),
+              ),
+              const SizedBox(width: 10),
+              item(
+                const Tooltip(
+                  message: 'Среднее по всем указанным ставкам за час и за смену',
+                  child: Icon(Icons.currency_ruble_rounded, size: 19, color: _mintInk),
+                ),
+                'Средняя ставка', rate == 0 ? '—' : '$rate ₽', GpmColors.mint,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              item(
+                const GpmLineIcon(GpmGlyph.messages, size: 20, color: Color(0xff6653aa)),
+                'Отклики', '${data.totalApplications}', const Color(0xffefebff),
+              ),
+              const SizedBox(width: 10),
+              item(
+                Icon(Icons.schedule_rounded, size: 20, color: waiting ? _amberInk : _subtle),
+                'Ждут решения', '${data.pendingApplications}',
+                waiting ? const Color(0xffffefcf) : GpmColors.page,
+              ),
+            ],
           ),
         ),
       ],
@@ -318,177 +409,206 @@ class _WorkforcePanel extends StatelessWidget {
   }
 }
 
-class _SourceAndModePanel extends StatelessWidget {
-  final _AnalyticsData data;
+class _Section extends StatelessWidget {
+  const _Section(this.title, this.child);
+  final String title;
+  final Widget child;
 
-  const _SourceAndModePanel({required this.data});
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(15),
+    decoration: _panel,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 12),
+        child,
+      ],
+    ),
+  );
+}
+
+class _Statuses extends StatelessWidget {
+  const _Statuses(this.data);
+  final _AnalyticsData data;
 
   @override
   Widget build(BuildContext context) {
+    final counts = data.statusCounts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return _Section('Статусы заказов', _Breakdown([
+      for (final entry in counts)
+        (orderStatusText(entry.key), entry.value, orderStatusColor(entry.key)),
+    ]));
+  }
+}
+
+class _WorkModes extends StatelessWidget {
+  const _WorkModes(this.data);
+  final _AnalyticsData data;
+
+  @override
+  Widget build(BuildContext context) {
+    final hourly = data.rateOrders;
+    final shifts = data.shiftOrders;
+    final other = data.totalOrders - hourly - shifts;
+    return _Section('Формат работ', _Breakdown([
+      if (hourly > 0) ('Почасовая ставка', hourly, _mintInk),
+      if (shifts > 0) ('За смену', shifts, const Color(0xff8671cd)),
+      if (other > 0) ('Не указан', other, GpmColors.muted),
+    ]));
+  }
+}
+
+class _Breakdown extends StatelessWidget {
+  const _Breakdown(this.items);
+  final List<(String, int, Color)> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = items.fold<int>(0, (sum, item) => sum + item.$2);
+    if (total == 0) return const Text('Заказов пока нет');
     return Column(
       children: [
-        _ProgressRow(
-          label: 'Внешняя система',
-          value: data.crmOrders,
-          total: data.totalOrders == 0 ? 1 : data.totalOrders,
-          color: Colors.indigo,
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: Row(
+            children: [
+              for (final (_, count, color) in items)
+                Expanded(flex: count, child: Container(height: 9, color: color)),
+            ],
+          ),
         ),
-        _ProgressRow(
-          label: 'Ручные',
-          value: data.manualOrders,
-          total: data.totalOrders == 0 ? 1 : data.totalOrders,
-          color: Colors.blueGrey,
-        ),
-        const Divider(height: 20),
-        _ProgressRow(
-          label: 'Ставка',
-          value: data.rateOrders,
-          total: data.totalOrders == 0 ? 1 : data.totalOrders,
-          color: Colors.teal,
-        ),
-        _ProgressRow(
-          label: 'Смена',
-          value: data.shiftOrders,
-          total: data.totalOrders == 0 ? 1 : data.totalOrders,
-          color: Colors.orange,
-        ),
+        for (final (label, count, color) in items)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: MergeSemantics(
+              child: Row(
+                children: [
+                  Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
+                  const SizedBox(width: 6),
+                  Text('$count', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Container(
+                    width: MediaQuery.textScalerOf(context).scale(52),
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      '${(100 * count / total).round()}%',
+                      style: const TextStyle(fontSize: 12, color: _subtle),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
 }
 
 class _UpcomingOrders extends StatelessWidget {
+  const _UpcomingOrders(this.data);
   final _AnalyticsData data;
 
-  const _UpcomingOrders({required this.data});
-
   @override
   Widget build(BuildContext context) {
-    final upcoming = data.upcomingOrders.take(5).toList();
-    if (upcoming.isEmpty) return const Text('Ближайших заявок нет');
-
-    return Column(
-      children: upcoming
-          .map(
-            (order) => ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                order['title']?.toString() ?? 'Заказ',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(formatOrderSchedule(order['scheduled_at'])),
-              trailing: _MiniStatus(status: order['status']),
+    final orders = data.upcomingOrders.take(5);
+    return _Section(
+      'Ближайшие заявки',
+      orders.isEmpty
+          ? const Text('Ближайших заявок нет')
+          : Column(
+              children: [
+                for (final (index, order) in orders.indexed) ...[
+                  if (index > 0) const Divider(height: 22, color: GpmColors.softLine),
+                  _UpcomingItem(order),
+                ],
+              ],
             ),
-          )
-          .toList(),
     );
   }
 }
 
-class _ProgressRow extends StatelessWidget {
-  final String label;
-  final int value;
-  final int total;
-  final Color color;
-
-  const _ProgressRow({
-    required this.label,
-    required this.value,
-    required this.total,
-    required this.color,
-  });
+class _UpcomingItem extends StatelessWidget {
+  const _UpcomingItem(this.order);
+  final Map<String, dynamic> order;
 
   @override
   Widget build(BuildContext context) {
-    final progress = total <= 0 ? 0.0 : (value / total).clamp(0.0, 1.0);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 150,
-            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 8,
-                backgroundColor: color.withValues(alpha: 0.12),
-                valueColor: AlwaysStoppedAnimation<Color>(color),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 34,
-            child: Text(
-              value.toString(),
-              textAlign: TextAlign.right,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MiniStatus extends StatelessWidget {
-  final dynamic status;
-
-  const _MiniStatus({required this.status});
-
-  @override
-  Widget build(BuildContext context) {
-    final color = orderStatusColor(status);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(3),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Text(
-          orderStatusText(status),
-          style: TextStyle(fontSize: 11, color: color),
+    final status = order['status'];
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          order['title']?.toString() ?? 'Заказ',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
+        const SizedBox(height: 3),
+        Text(
+          formatOrderSchedule(order['scheduled_at']),
+          style: const TextStyle(color: _subtle, fontSize: 12),
+        ),
+      ],
+    );
+    final badge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        color: orderStatusColor(status).withValues(alpha: 0.12),
       ),
+      child: Text(
+        orderStatusText(status),
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < MediaQuery.textScalerOf(context).scale(282)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              details,
+              const SizedBox(height: 6),
+              Align(alignment: Alignment.centerLeft, child: badge),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            if (constraints.maxWidth >= 500) ...[
+              const Icon(Icons.calendar_today_outlined, size: 19, color: _mintInk),
+              const SizedBox(width: 12),
+            ],
+            Expanded(child: details),
+            const SizedBox(width: 8),
+            badge,
+          ],
+        );
+      },
     );
   }
 }
 
 class _AnalyticsData {
   final List<Map<String, dynamic>> orders;
-  final Map<String, int> applicationsByOrder;
   final int totalApplications;
   final int pendingApplications;
 
   const _AnalyticsData({
     required this.orders,
-    required this.applicationsByOrder,
     required this.totalApplications,
     required this.pendingApplications,
   });
 
-  factory _AnalyticsData.empty() {
-    return const _AnalyticsData(
-      orders: [],
-      applicationsByOrder: {},
-      totalApplications: 0,
-      pendingApplications: 0,
-    );
-  }
-
   int get totalOrders => orders.length;
-
-  int get crmOrders => orders.where(gpmApi.isExternalOrder).length;
-
-  int get manualOrders => totalOrders - crmOrders;
 
   int get rateOrders =>
       orders.where((order) => order['work_mode'] == 'rate').length;
