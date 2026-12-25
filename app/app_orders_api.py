@@ -8,7 +8,7 @@ import hashlib
 import hmac
 import secrets
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 import sqlite3
 from pathlib import Path
@@ -5957,7 +5957,7 @@ def _ensure_chat_thread_in_connection(
                     order_id,
                     thread_type,
                     archived,
-                    thread_type == "clientLogist",
+                    False,
                 ),
             )
             created = bool(cursor.fetchone()[0])
@@ -5973,7 +5973,7 @@ def _ensure_chat_thread_in_connection(
                 order_id,
                 thread_type,
                 1 if archived else 0,
-                1 if thread_type == "clientLogist" else 0,
+                0,
             ),
         )
         created = cursor.rowcount > 0
@@ -6024,7 +6024,9 @@ def _ensure_order_chat_threads(connection: Any, orders: list[dict[str, Any]]) ->
             )
 
 
-def _read_chat_thread_in_connection(connection: Any, thread_id: str) -> Any:
+def _read_chat_thread_in_connection(
+    connection: Any, thread_id: str, *, for_update: bool = False
+) -> Any:
     query = f"""
         SELECT thread_id, order_id, thread_type, is_archived,
                requires_attention, created_at, updated_at
@@ -6032,9 +6034,13 @@ def _read_chat_thread_in_connection(connection: Any, thread_id: str) -> Any:
         WHERE thread_id = {{placeholder}}
     """
     if not _is_sqlite_connection(connection):
+        if for_update:
+            query += " FOR UPDATE"
         with connection.cursor() as cursor:
             cursor.execute(query.format(placeholder="%s"), (thread_id,))
             return cursor.fetchone()
+    if for_update:
+        connection.execute("BEGIN IMMEDIATE")
     return connection.execute(query.format(placeholder="?"), (thread_id,)).fetchone()
 
 
@@ -6187,6 +6193,18 @@ def _serialize_chat_message(row: Any, account_id: str = "") -> dict[str, Any]:
     }
 
 
+_SUPPORT_EVENT_PREFIX = "support-request-"
+
+
+def _support_requested(row: Any, messages: list[Any]) -> bool:
+    # Old flags also meant ordinary messages. Only a system event proves
+    # someone asked for help. Reading or replying must not close a request.
+    return bool(row[4]) and any(
+        item[7] and str(item[0]).startswith(_SUPPORT_EVENT_PREFIX)
+        for item in reversed(messages)
+    )
+
+
 def list_account_chat_threads(user: dict[str, Any]) -> list[dict[str, Any]]:
     orders = list_orders()
     account_id = str(user.get("sub") or "")
@@ -6250,6 +6268,7 @@ def list_account_chat_threads(user: dict[str, Any]) -> list[dict[str, Any]]:
                     ),
                     "is_archived": _is_chat_archived(row, order),
                     "requires_logist_attention": bool(row[4]),
+                    "support_requested": _support_requested(row, messages),
                     "unread_count": unread,
                     "updated_at": serialize_datetime(updated_at),
                 }
@@ -6280,9 +6299,10 @@ def get_account_chat_messages(
         if not allowed or row is None or order is None:
             raise HTTPException(status_code=404, detail="chat thread not found")
         participants = _chat_participants(connection, order, str(row[2]))
+        raw_messages = _messages_for_thread_in_connection(connection, thread_id)
         messages = [
             _serialize_chat_message(item, str(user.get("sub") or ""))
-            for item in _messages_for_thread_in_connection(connection, thread_id)
+            for item in raw_messages
         ]
         account_id = str(user.get("sub") or "")
         read_at = messages[-1]["created_at"] if messages else serialize_datetime(utc_now())
@@ -6316,6 +6336,7 @@ def get_account_chat_messages(
         "subtitle": messages[-1]["text"] if messages else str(order.get("city") or ""),
         "is_archived": _is_chat_archived(row, order),
         "requires_logist_attention": bool(row[4]),
+        "support_requested": _support_requested(row, raw_messages),
         "unread_count": 0,
         "participants": participants,
         "updated_at": messages[-1]["created_at"] if messages else serialize_datetime(
@@ -6382,14 +6403,10 @@ def send_account_chat_message(
                 cursor.execute(
                     f"""
                     UPDATE {CHAT_THREADS_TABLE_NAME}
-                    SET updated_at = NOW(),
-                        requires_attention = CASE
-                            WHEN %s <> 'logist' THEN TRUE
-                            ELSE requires_attention
-                        END
+                    SET updated_at = NOW()
                     WHERE thread_id = %s AND %s
                     """,
-                    (role, thread_id, inserted),
+                    (thread_id, inserted),
                 )
         else:
             inserted = connection.execute(
@@ -6405,14 +6422,10 @@ def send_account_chat_message(
             connection.execute(
                 f"""
                 UPDATE {CHAT_THREADS_TABLE_NAME}
-                SET updated_at = CURRENT_TIMESTAMP,
-                    requires_attention = CASE
-                        WHEN ? <> 'logist' THEN 1
-                        ELSE requires_attention
-                    END
+                SET updated_at = CURRENT_TIMESTAMP
                 WHERE thread_id = ? AND ?
                 """,
-                (role, thread_id, inserted),
+                (thread_id, inserted),
             )
         result = next(
             (item for item in _messages_for_thread_in_connection(connection, thread_id)
@@ -6441,62 +6454,60 @@ def set_chat_attention(
     *,
     requires_attention: bool,
 ) -> None:
-    profile = (
-        get_account_profile(user)
-        if str(user.get("role") or "") == "logist"
-        else None
-    )
+    role = str(user.get("role") or "")
+    profile = get_account_profile(user) if role == "logist" else None
     with db_connection() as connection:
-        row = _read_chat_thread_in_connection(connection, thread_id)
-        allowed, _ = _chat_thread_access(
-            connection, row, user, profile=profile
-        )
-        if not allowed or row is None:
+        # Serialize retries of both /support and /attention per thread.
+        row = _read_chat_thread_in_connection(connection, thread_id, for_update=True)
+        allowed, order = _chat_thread_access(connection, row, user, profile=profile)
+        if not allowed or row is None or order is None:
             raise HTTPException(status_code=404, detail="chat thread not found")
-        role = str(user.get("role") or "")
         if not requires_attention and role != "logist":
             raise HTTPException(status_code=403, detail="insufficient permissions")
-        if not _is_sqlite_connection(connection):
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    f"UPDATE {CHAT_THREADS_TABLE_NAME} SET requires_attention = %s, updated_at = NOW() WHERE thread_id = %s",
-                    (requires_attention, thread_id),
-                )
-            connection.commit()
-        else:
-            connection.execute(
-                f"UPDATE {CHAT_THREADS_TABLE_NAME} SET requires_attention = ?, updated_at = CURRENT_TIMESTAMP WHERE thread_id = ?",
-                (1 if requires_attention else 0, thread_id),
+        if requires_attention:
+            if role == "logist":
+                raise HTTPException(status_code=422, detail="logist support is already present")
+            if _is_chat_archived(row, order):
+                raise HTTPException(status_code=409, detail="chat thread is archived")
+            participants = _chat_participants(connection, order, str(row[2]))
+            if not any(person["role"] == "logist" for person in participants):
+                raise HTTPException(status_code=409, detail="no logist in this chat")
+            if row[4] and _support_requested(
+                row, _messages_for_thread_in_connection(connection, thread_id)
+            ):
+                return
+        elif not row[4]:
+            return
+
+        sqlite = _is_sqlite_connection(connection)
+        mark = "?" if sqlite else "%s"
+        with closing(connection.cursor()) as cursor:
+            cursor.execute(
+                f"UPDATE {CHAT_THREADS_TABLE_NAME} SET requires_attention = {mark}, "
+                f"updated_at = CURRENT_TIMESTAMP WHERE thread_id = {mark}",
+                (requires_attention, thread_id),
             )
+            if requires_attention:
+                message = (
+                    "Клиент запросил помощь логиста."
+                    if role == "client" else "Исполнитель запросил помощь логиста."
+                )
+                cursor.execute(
+                    f"""
+                    INSERT INTO {CHAT_MESSAGES_TABLE_NAME}(
+                        message_id, thread_id, sender_role, sender_name,
+                        message_text, is_system, created_at
+                    ) VALUES ({mark}, {mark}, 'system', 'GPM', {mark}, TRUE, {mark})
+                    """,
+                    (f"{_SUPPORT_EVENT_PREFIX}{uuid4()}", thread_id, message,
+                     serialize_datetime(utc_now())),
+                )
+        if not sqlite:
+            connection.commit()
 
 
 def request_chat_support(thread_id: str, user: dict[str, Any]) -> str:
-    profile = (
-        get_account_profile(user)
-        if str(user.get("role") or "") == "logist"
-        else None
-    )
-    with db_connection() as connection:
-        row = _read_chat_thread_in_connection(connection, thread_id)
-        allowed, order = _chat_thread_access(
-            connection, row, user, profile=profile
-        )
-        if not allowed or row is None or order is None:
-            raise HTTPException(status_code=404, detail="chat thread not found")
-        if str(user.get("role") or "") == "logist":
-            raise HTTPException(status_code=422, detail="logist support is already present")
-        if not _is_sqlite_connection(connection):
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    f"UPDATE {CHAT_THREADS_TABLE_NAME} SET requires_attention = TRUE, updated_at = NOW() WHERE thread_id = %s",
-                    (thread_id,),
-                )
-            connection.commit()
-        else:
-            connection.execute(
-                f"UPDATE {CHAT_THREADS_TABLE_NAME} SET requires_attention = 1, updated_at = CURRENT_TIMESTAMP WHERE thread_id = ?",
-                (thread_id,),
-            )
+    set_chat_attention(thread_id, user, requires_attention=True)
     return thread_id
 
 

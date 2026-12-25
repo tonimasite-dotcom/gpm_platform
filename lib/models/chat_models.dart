@@ -64,6 +64,7 @@ class ChatThread {
   final String subtitle;
   final bool isArchived;
   final bool requiresLogistAttention;
+  final bool hasLegacyAttention;
   final int unreadCount;
   final DateTime updatedAt;
   final List<ChatParticipant> participants;
@@ -76,6 +77,7 @@ class ChatThread {
     required this.subtitle,
     required this.isArchived,
     required this.requiresLogistAttention,
+    this.hasLegacyAttention = false,
     this.unreadCount = 0,
     required this.updatedAt,
     this.participants = const [],
@@ -111,7 +113,8 @@ class ChatThread {
       'title': title,
       'subtitle': subtitle,
       'is_archived': isArchived,
-      'requires_logist_attention': requiresLogistAttention,
+      'requires_logist_attention': requiresLogistAttention || hasLegacyAttention,
+      'support_requested': requiresLogistAttention,
       'unread_count': unreadCount,
       'updated_at': updatedAt.toUtc().toIso8601String(),
       if (participants.isNotEmpty)
@@ -130,7 +133,10 @@ class ChatThread {
       title: json['title']?.toString() ?? 'Чат по заказу',
       subtitle: json['subtitle']?.toString() ?? '',
       isArchived: json['is_archived'] == true,
-      requiresLogistAttention: json['requires_logist_attention'] == true,
+      // Older versions also raised attention for ordinary messages.
+      requiresLogistAttention: json['support_requested'] == true,
+      hasLegacyAttention: json['requires_logist_attention'] == true &&
+          json['support_requested'] != true,
       unreadCount: (json['unread_count'] as int?) ?? 0,
       participants: ChatParticipant.parseList(json['participants']),
       updatedAt:
@@ -156,6 +162,7 @@ class ChatThread {
       isArchived: isArchived ?? this.isArchived,
       requiresLogistAttention:
           requiresLogistAttention ?? this.requiresLogistAttention,
+      hasLegacyAttention: requiresLogistAttention == null && hasLegacyAttention,
       unreadCount: unreadCount ?? this.unreadCount,
       updatedAt: updatedAt ?? this.updatedAt,
       participants: participants,

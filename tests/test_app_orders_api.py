@@ -240,6 +240,16 @@ class ActiveApiTests(unittest.TestCase):
                 {"name": "", "role": "worker", "is_leader": False},
             ])
 
+            # Exercise the PostgreSQL locking path and both request routes.
+            with self.assertRaises(HTTPException) as absent:
+                api.request_chat_support(thread_id, user)
+            self.assertEqual(absent.exception.status_code, 409)
+            logist_id = self._create_actor_account("logist", username="postgres-logist")
+            logist = {"sub": logist_id, "role": "logist"}
+            order["logist_account_id"] = logist_id
+            api.save_order(order)
+            self._assert_support_lifecycle(thread_id, user, logist)
+
             api.revoke_session(user)
             with self.assertRaises(HTTPException) as caught:
                 api.current_user(f"Bearer {account['access_token']}")
@@ -1367,6 +1377,69 @@ class ActiveApiTests(unittest.TestCase):
                     api.get_account_chat_messages("chat-001/26-clientWorker", worker)
                 self.assertEqual(caught.exception.status_code, 404)
 
+    def _assert_support_lifecycle(self, thread_id, requester, logist) -> None:
+        api.get_account_chat_messages(thread_id, logist)
+        api.send_account_chat_message(thread_id, "На месте", requester)
+        listing = api.list_account_chat_threads(logist)[0]
+        self.assertFalse(listing["requires_logist_attention"])
+        self.assertFalse(listing["support_requested"])
+        self.assertEqual(listing["unread_count"], 1)
+
+        self.assertEqual(api.request_chat_support(thread_id, requester), thread_id)
+        api.set_chat_attention(thread_id, requester, requires_attention=True)
+        self.assertTrue(api.list_account_chat_threads(logist)[0]["support_requested"])
+        thread, messages = api.get_account_chat_messages(thread_id, logist)
+        self.assertTrue(thread["support_requested"])
+        self.assertEqual(sum(m["is_system"] and "помощь" in m["text"] for m in messages), 1)
+        self.assertEqual(api.list_account_chat_threads(logist)[0]["unread_count"], 0)
+
+        api.send_account_chat_message(thread_id, "Уточняю", logist)
+        self.assertTrue(api.list_account_chat_threads(logist)[0]["support_requested"])
+        with self.assertRaises(HTTPException) as denied:
+            api.set_chat_attention(thread_id, requester, requires_attention=False)
+        self.assertEqual(denied.exception.status_code, 403)
+        api.set_chat_attention(thread_id, logist, requires_attention=False)
+        api.send_account_chat_message(thread_id, "Спасибо", requester)
+        self.assertFalse(api.list_account_chat_threads(logist)[0]["support_requested"])
+
+    def test_only_explicit_help_marks_a_chat(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir, patch.dict(os.environ, {
+            "GPM_APP_SQLITE_DB_FILE": os.path.join(temp_dir, "chat.sqlite3"),
+            "GPM_APP_JWT_SECRET": "x" * 32,
+        }, clear=True):
+            api.init_db()
+            worker = {"role": "worker", "sub": self._create_actor_account("worker", username="help-worker")}
+            logist = {"role": "logist", "sub": self._create_actor_account("logist", username="help-logist")}
+            order = api.normalize_external_order(sample_payload())
+            order.update({
+                "status": "IN_PROCESS",
+                "logist_account_id": logist["sub"],
+                "assigned_worker_ids": [worker["sub"]],
+            })
+            api.save_order(order)
+            thread_id = api.list_account_chat_threads(worker)[0]["id"]
+            with api.db_connection() as connection:
+                connection.execute(
+                    f"UPDATE {api.CHAT_THREADS_TABLE_NAME} SET requires_attention = 1 WHERE thread_id = ?",
+                    (thread_id,),
+                )
+            legacy = api.list_account_chat_threads(logist)[0]
+            self.assertTrue(legacy["requires_logist_attention"])
+            self.assertFalse(legacy["support_requested"])
+            api.set_chat_attention(thread_id, logist, requires_attention=False)
+            with self.assertRaises(HTTPException) as denied:
+                api.request_chat_support(thread_id, {"sub": "other", "role": "worker"})
+            self.assertEqual(denied.exception.status_code, 404)
+            self._assert_support_lifecycle(thread_id, worker, logist)
+            with api.db_connection() as connection:
+                connection.execute(
+                    f"UPDATE {api.CHAT_THREADS_TABLE_NAME} SET is_archived = 1 WHERE thread_id = ?",
+                    (thread_id,),
+                )
+            with self.assertRaises(HTTPException) as archived:
+                api.request_chat_support(thread_id, worker)
+            self.assertEqual(archived.exception.status_code, 409)
+
     def test_actor_supplied_order_number_is_ignored_and_replaced(self) -> None:
         # An actor (client/logist app) create must never keep a
         # caller-supplied order_number/external_order_id, even if one was
@@ -2125,7 +2198,7 @@ class ActiveApiTests(unittest.TestCase):
                     )
                 )
                 client_threads = api.list_account_chat_threads(client)
-                self.assertTrue(
+                self.assertFalse(
                     next(
                         thread
                         for thread in client_threads

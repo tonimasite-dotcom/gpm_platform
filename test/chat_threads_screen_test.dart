@@ -21,6 +21,8 @@ class ThreadsService extends FakeChatService {
 
   String preview = 'Последнее сообщение';
   bool fail = false;
+  bool help = false;
+  int unread = 2;
 
   @override
   Future<List<ChatThread>> getThreadsForRole({
@@ -36,8 +38,8 @@ class ThreadsService extends FakeChatService {
         title: 'Заявка № 001/26',
         subtitle: preview,
         isArchived: false,
-        requiresLogistAttention: false,
-        unreadCount: 2,
+        requiresLogistAttention: help,
+        unreadCount: unread,
         updatedAt: DateTime.now(),
       ),
     ];
@@ -54,13 +56,33 @@ void main() {
     app.chatService = service;
   });
 
-  Future<void> open(WidgetTester tester) async {
+  Future<void> open(WidgetTester tester, [ChatRole role = ChatRole.worker]) async {
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(body: ChatThreadsScreen(role: ChatRole.worker)),
+      MaterialApp(
+        home: Scaffold(body: ChatThreadsScreen(role: role)),
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  for (final role in [ChatRole.worker, ChatRole.client, ChatRole.logist]) {
+    testWidgets('help and unread badges are independent for ${role.name}', (tester) async {
+      await open(tester, role);
+      final help = find.byTooltip('Запрошена помощь логиста');
+      expect(help, findsNothing);
+      service.help = true;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(Badge), findsOneWidget);
+      expect(help, role == ChatRole.logist ? findsOneWidget : findsNothing);
+      service.unread = 0;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(Badge), findsNothing);
+      expect(find.byIcon(Icons.priority_high), findsNothing);
+      expect(help, role == ChatRole.logist ? findsOneWidget : findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   }
 
   testWidgets('list shows last message and polling preserves search', (

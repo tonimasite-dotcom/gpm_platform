@@ -251,6 +251,17 @@ class _TransactionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final available = transaction['status'] == 'available';
+    final value = '+${_formatMoney(_asInt(transaction['amount']))} ₽';
+    final subtitle = Text(available ? 'Доступно к выводу' : 'На подтверждении');
+    final amount = Text(
+      value,
+      style: const TextStyle(
+        color: GpmColors.business,
+        fontWeight: FontWeight.bold,
+      ),
+    );
+    final stackAmount = MediaQuery.textScalerOf(context).scale(14) > 18 ||
+        value.length > 10;
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
       child: ListTile(
@@ -264,14 +275,13 @@ class _TransactionTile extends StatelessWidget {
           ),
         ),
         title: Text(transaction['title']?.toString() ?? 'Начисление'),
-        subtitle: Text(available ? 'Доступно к выводу' : 'На подтверждении'),
-        trailing: Text(
-          '+${_formatMoney(_asInt(transaction['amount']))} ₽',
-          style: const TextStyle(
-            color: Colors.green,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        subtitle: stackAmount
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [subtitle, amount],
+              )
+            : subtitle,
+        trailing: stackAmount ? null : amount,
       ),
     );
   }

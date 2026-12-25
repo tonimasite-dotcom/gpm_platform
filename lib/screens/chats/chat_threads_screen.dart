@@ -73,7 +73,14 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
       final threads = List<ChatThread>.of(
         await chatService.getThreadsForRole(role: widget.role, orders: orders),
       );
-      threads.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      threads.sort((a, b) {
+        if (widget.role == ChatRole.logist) {
+          final first = !a.isArchived && a.requiresLogistAttention;
+          final second = !b.isArchived && b.requiresLogistAttention;
+          if (first != second) return first ? -1 : 1;
+        }
+        return b.updatedAt.compareTo(a.updatedAt);
+      });
       if (mounted) {
         setState(() {
           _threads = threads;
@@ -236,6 +243,7 @@ class _ChatThreadsScreenState extends State<ChatThreadsScreen>
                         if (i > 0) const Divider(height: 1, indent: 76),
                         _ThreadRow(
                           thread: visible[i],
+                          role: widget.role,
                           onTap: () => _open(visible[i]),
                         ),
                       ],
@@ -310,20 +318,42 @@ enum _ThreadFilter {
 class _ThreadRow extends StatelessWidget {
   final ChatThread thread;
   final VoidCallback onTap;
-  const _ThreadRow({required this.thread, required this.onTap});
+  final ChatRole role;
+
+  const _ThreadRow({
+    required this.thread,
+    required this.onTap,
+    required this.role,
+  });
+
+  bool get _helpRequested =>
+      role == ChatRole.logist &&
+      !thread.isArchived &&
+      thread.requiresLogistAttention;
+
   @override
   Widget build(BuildContext context) => ListTile(
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
     minVerticalPadding: 12,
-    leading: CircleAvatar(
-      radius: 23,
-      backgroundColor: thread.isArchived ? GpmColors.page : GpmColors.brandSoft,
-      child: Icon(
-        thread.isArchived ? Icons.archive_outlined : Icons.forum_outlined,
-        color: thread.isArchived ? GpmColors.muted : GpmColors.redInk,
-        size: 22,
-      ),
-    ),
+    leading: _helpRequested
+        ? const Tooltip(
+            message: 'Запрошена помощь логиста',
+            child: CircleAvatar(
+              radius: 23,
+              backgroundColor: GpmColors.mint,
+              child: Icon(Icons.support_agent_rounded, color: GpmColors.business),
+            ),
+          )
+        : CircleAvatar(
+            radius: 23,
+            backgroundColor:
+                thread.isArchived ? GpmColors.page : GpmColors.brandSoft,
+            child: Icon(
+              thread.isArchived ? Icons.archive_outlined : Icons.forum_outlined,
+              color: thread.isArchived ? GpmColors.muted : GpmColors.redInk,
+              size: 22,
+            ),
+          ),
     title: Text(
       thread.title,
       maxLines: 1,
@@ -364,9 +394,7 @@ class _ThreadRow extends StatelessWidget {
           const Text(
             'Архив',
             style: TextStyle(fontSize: 11, color: GpmColors.muted),
-          )
-        else if (thread.requiresLogistAttention)
-          const Icon(Icons.priority_high, color: GpmColors.redInk, size: 16),
+          ),
       ],
     ),
     onTap: onTap,

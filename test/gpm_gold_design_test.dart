@@ -36,7 +36,10 @@ class _DesignOrdersApi extends GpmApiService {
   @override
   Future<Map<String, dynamic>> getMyFinance() async => {
     'available': empty ? 0 : 12500,
-    'transactions': <Map<String, dynamic>>[],
+    'transactions': <Map<String, dynamic>>[
+      if (!empty)
+        {'title': 'Заявка № 018/26', 'amount': 12500, 'status': 'available'},
+    ],
   };
 
   @override
@@ -55,6 +58,9 @@ class _DesignOrdersApi extends GpmApiService {
     'phone': '+79000000000',
     'payout_method': 'card',
     'card_last4': '1234',
+    'rating': 9,
+    'success_requests': 8,
+    'fail_requests': 1,
     'cities': ['Санкт-Петербург'],
   };
   @override

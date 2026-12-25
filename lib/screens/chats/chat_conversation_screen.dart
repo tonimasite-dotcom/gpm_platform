@@ -313,12 +313,6 @@ class _ChatConversationScreenState extends State<ChatConversationScreen>
               _query = '';
             }),
           ),
-          if (widget.role == ChatRole.logist &&
-              (data?.thread.requiresLogistAttention ?? false))
-            TextButton(
-              onPressed: _actionBusy ? null : _resolveAttention,
-              child: const Text('Закрыть сигнал'),
-            ),
         ],
       ),
       body: data == null
@@ -546,7 +540,9 @@ class _ChatConversationScreenState extends State<ChatConversationScreen>
   bool _canRequestSupport(ChatThread thread) =>
       widget.role != ChatRole.logist &&
       thread.type != ChatThreadType.support &&
-      !thread.requiresLogistAttention;
+      !thread.requiresLogistAttention &&
+      (!gpmApi.isApiMode ||
+          thread.participants.any((person) => person.role == ChatRole.logist));
 
   String get _senderName {
     if (gpmApi.isApiMode && gpmApi.currentUsername.isNotEmpty) {
@@ -764,11 +760,14 @@ class _QuickActions extends StatelessWidget {
       );
     }
 
-    if (role == ChatRole.logist && thread.requiresLogistAttention) {
+    if (role == ChatRole.logist &&
+        (thread.requiresLogistAttention || thread.hasLegacyAttention)) {
       actions.add(
         _ActionButton(
           icon: Icons.check_circle_outline,
-          label: 'Закрыть сигнал',
+          label: thread.requiresLogistAttention
+              ? 'Закрыть запрос помощи'
+              : 'Снять прежнюю отметку',
           onTap: onResolveAttention,
         ),
       );

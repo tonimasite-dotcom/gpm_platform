@@ -95,6 +95,59 @@ void main() {
     },
   );
 
+  test('legacy flags cannot masquerade as help requests', () {
+    final old = ChatThread.fromJson({
+      'id': 'old',
+      'order_id': 'order',
+      'type': 'workerLogist',
+      'requires_logist_attention': true,
+    });
+    expect(old.requiresLogistAttention, isFalse);
+    expect(old.copyWith(unreadCount: 2).hasLegacyAttention, isTrue);
+    expect(old.copyWith(requiresLogistAttention: false).hasLegacyAttention, isFalse);
+  });
+
+  test('demo support persists through reads and replies until resolved', () async {
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
+    final service = ChatService();
+    final thread = (await service.getThreadsForRole(
+      role: ChatRole.worker,
+      orders: [
+        {
+          'id': 'support-test',
+          'assigned_worker_ids': ['worker'],
+          'status': 'IN_PROCESS',
+        },
+      ],
+    )).single;
+    await service.sendMessage(
+      threadId: thread.id,
+      senderRole: ChatRole.worker,
+      senderName: 'Иван',
+      text: 'На месте',
+    );
+    final first = await service.getConversation(thread.id);
+    expect(first.thread.requiresLogistAttention, isFalse);
+    for (var i = 0; i < 2; i++) {
+      await service.requestLogistSupport(
+        sourceThreadId: thread.id,
+        requesterName: 'Иван',
+      );
+    }
+    await service.sendMessage(
+      threadId: thread.id,
+      senderRole: ChatRole.logist,
+      senderName: 'Анна',
+      text: 'Проверяю',
+    );
+    final next = await service.getConversation(thread.id);
+    expect(next.messages.length, first.messages.length + 2);
+    expect(next.thread.requiresLogistAttention, isTrue);
+    expect(ChatThread.fromJson(next.thread.toJson()).requiresLogistAttention, isTrue);
+    await service.resolveLogistAttention(thread.id);
+    expect((await service.getConversation(thread.id)).thread.requiresLogistAttention, isFalse);
+  });
+
   test(
     'outbox ids are unique UUIDs and drafts are separated by thread and role',
     () {
