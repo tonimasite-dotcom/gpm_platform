@@ -245,6 +245,8 @@ void main() {
         await tester.tap(find.byTooltip('Участники'));
         await tester.pumpAndSettle();
         expect(find.text('Старший бригады'), findsOneWidget);
+        final person = find.descendant(of: find.byType(Drawer), matching: find.text('Анна'));
+        expect(DefaultTextStyle.of(tester.element(person)).style.fontFamily, 'Manrope');
         if (role == ChatRole.worker) {
           await captureGold(tester, key, 'chat_people_mobile');
         }

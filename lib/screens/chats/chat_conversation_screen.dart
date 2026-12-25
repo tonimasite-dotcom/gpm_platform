@@ -712,10 +712,12 @@ class _ChatParticipantsPanel extends StatelessWidget {
               return ListTile(
                 dense: true,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                titleTextStyle: const TextStyle(
+                titleTextStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: ChatColors.ink, fontSize: 14, fontWeight: FontWeight.w700,
                 ),
-                subtitleTextStyle: const TextStyle(color: ChatColors.muted, fontSize: 12),
+                subtitleTextStyle: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: ChatColors.muted, fontSize: 12,
+                ),
                 title: Text(name.isEmpty ? participant.roleLabel : name),
                 subtitle: name.isEmpty ? null : Text(participant.roleLabel),
               );
