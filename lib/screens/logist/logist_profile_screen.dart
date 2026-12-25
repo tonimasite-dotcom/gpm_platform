@@ -269,6 +269,7 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
                 isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Отдел',
+                  contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                 ),
                 items: const [
                   DropdownMenuItem(

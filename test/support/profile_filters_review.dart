@@ -249,6 +249,10 @@ void registerProfileReview(ProfileCapture capture) {
         expect(tester.getSize(name).height, inInclusiveRange(48, 52));
         expect(tester.getSize(find.widgetWithText(TextField, 'Телефон').first).height,
             inInclusiveRange(48, 52));
+        if (role == app.DevRole.logist) {
+          expect(tester.getSize(find.byType(DropdownButtonFormField<String>)).height,
+              inInclusiveRange(48, 52));
+        }
         await shot(role.name);
         if (role == app.DevRole.client) {
           await tap(find.text('Юрлицо'));

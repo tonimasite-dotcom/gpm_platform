@@ -179,6 +179,8 @@ class LogistPushMenu extends StatelessWidget {
       onChanged: enabled == null || action == null ? null : (_) => action(),
       activeThumbColor: GpmColors.business,
       activeTrackColor: const Color(0xFFA8DFD5),
+      inactiveTrackColor: GpmColors.page,
+      inactiveThumbColor: GpmColors.muted,
       title: Text(
         title,
         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
@@ -189,10 +191,14 @@ class LogistPushMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final available = MediaQuery.sizeOf(context).width - 32;
+    final screen = MediaQuery.sizeOf(context).width;
+    final available = screen - 48;
     final width = available < 328 ? available : 328.0;
     return MenuAnchor(
+      alignmentOffset: Offset(-width + (screen < 420 ? 48 : 0), 6),
       style: MenuStyle(
+        elevation: const WidgetStatePropertyAll(0),
+        side: const WidgetStatePropertyAll(BorderSide(color: GpmColors.line)),
         backgroundColor: const WidgetStatePropertyAll(GpmColors.surface),
         padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 6)),
         shape: WidgetStatePropertyAll(
@@ -236,6 +242,7 @@ class LogistPushMenu extends StatelessWidget {
     );
   }
 }
+
 class OrderPushBell extends StatelessWidget {
   const OrderPushBell({
     super.key,
