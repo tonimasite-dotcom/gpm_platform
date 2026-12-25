@@ -209,6 +209,9 @@ void main() {
         for (final size in [320.0, 360.0]) {
           tester.view.physicalSize = Size(size, height);
           await tester.pumpAndSettle();
+          if (size == 320) {
+            await captureGold(tester, key, 'chat_narrow_$suffix');
+          }
           final texts = find.descendant(of: nav, matching: find.byType(RichText));
           for (final label in tester.renderObjectList<RenderParagraph>(texts)) {
             expect(label.didExceedMaxLines, isFalse, reason: '$size ${label.text.toPlainText()}');

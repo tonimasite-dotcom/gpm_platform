@@ -29,10 +29,12 @@ class GpmBottomNavigationBar extends StatelessWidget {
         // once per layout, using the same size for every tab in a state.
         final cell = constraints.maxWidth / items.length;
         final base = Theme.of(context).textTheme.bodySmall!;
+        final spacing = cell < 70 && items.any((i) => (i.label?.length ?? 0) > 10)
+            ? -0.35 : 0.0;
         double fit(double size) {
           if (cell >= 130) return size;
           final style = base.copyWith(
-            fontWeight: FontWeight.w600, fontSize: size, letterSpacing: 0,
+            fontWeight: FontWeight.w600, fontSize: size, letterSpacing: spacing,
           );
           var longest = 0.0;
           for (final item in items) {
@@ -43,7 +45,7 @@ class GpmBottomNavigationBar extends StatelessWidget {
             if (width > longest) longest = width;
           }
           if (longest <= cell - 3) return size;
-          return (size * (cell - 3) / longest).clamp(10.0, size).toDouble();
+          return (size * (cell - 3) / longest).clamp(9.5, size).toDouble();
         }
         final selected = fit(selectedFontSize);
         final unselected = fit(unselectedFontSize);
@@ -55,10 +57,10 @@ class GpmBottomNavigationBar extends StatelessWidget {
           selectedFontSize: selected,
           unselectedFontSize: unselected,
           selectedLabelStyle: TextStyle(
-            fontSize: selected, letterSpacing: 0, fontWeight: FontWeight.w600,
+            fontSize: selected, letterSpacing: spacing, fontWeight: FontWeight.w600,
           ),
           unselectedLabelStyle: TextStyle(
-            fontSize: unselected, letterSpacing: 0, fontWeight: FontWeight.w500,
+            fontSize: unselected, letterSpacing: spacing, fontWeight: FontWeight.w500,
           ),
         );
         if (constraints.maxWidth < 720) return navigation;
