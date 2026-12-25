@@ -29,8 +29,13 @@ class DigitGroupInputFormatter extends TextInputFormatter {
     // separator (it isn't a digit), so drop the preceding digit too -
     // otherwise the separator reappears immediately and backspace feels
     // broken.
-    final isDeletion = newValue.text.length < oldValue.text.length;
-    if (isDeletion && digits.length == oldDigits.length && digitsBeforeCursor > 0) {
+    // Pasting all eight digits over a formatted date also shortens the
+    // text. Only a single removed separator is a backspace.
+    final removedSeparator = oldValue.text.length - newValue.text.length ==
+            separator.length &&
+        digits == oldDigits &&
+        oldValue.text.startsWith(separator, newValue.selection.end.clamp(0, newValue.text.length));
+    if (removedSeparator && digitsBeforeCursor > 0) {
       digits = digits.substring(0, digitsBeforeCursor - 1) +
           digits.substring(digitsBeforeCursor);
       digitsBeforeCursor -= 1;

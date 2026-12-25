@@ -134,6 +134,32 @@ void main() {
     expect(find.text('Сбросить даты'), findsNothing);
   });
 
+  testWidgets('publication input rejects invalid days and preserves valid dates on calendar cancel', (tester) async {
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
+    app.gpmApi = _OrdersApi([]);
+    await _open(tester, const LogistOrdersScreen(), size: const Size(360, 800));
+    await tester.tap(find.byKey(const Key('logist_publication_dates')));
+    await tester.pumpAndSettle();
+    final from = find.widgetWithText(TextField, 'С даты');
+    final to = find.widgetWithText(TextField, 'По дату');
+    await tester.enterText(from, '29022025');
+    await tester.enterText(to, '01032025');
+    await tester.tap(find.text('Применить'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Проверьте даты'), findsOneWidget);
+    await tester.enterText(from, '28022025');
+    await tester.tap(find.byTooltip('Открыть календарь'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DateRangePickerDialog), findsOneWidget);
+    Navigator.of(tester.element(find.byType(DateRangePickerDialog))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('28.02.2025'), findsOneWidget);
+    await tester.tap(find.text('Применить'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('28.02.2025 — 01.03.2025'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('date controls fit narrow screen with large text', (tester) async {
     dotenv.loadFromString(envString: 'GPM_APP_MODE=production\n');
     app.gpmApi = _OrdersApi([]);
@@ -145,7 +171,13 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     app.gpmApi = _OrdersApi([]);
     await _open(tester, const LogistOrdersScreen(), size: const Size(320, 568), scale: 2);
-    expect(find.byKey(const Key('logist_publication_dates')), findsOneWidget);
+    final dates = find.byKey(const Key('logist_publication_dates'));
+    expect(dates, findsOneWidget);
+    await tester.tap(dates);
+    await tester.pumpAndSettle();
+    final from = find.widgetWithText(TextField, 'С даты');
+    final to = find.widgetWithText(TextField, 'По дату');
+    expect(tester.getRect(from).bottom, lessThan(tester.getRect(to).top));
     expect(tester.takeException(), isNull);
   });
 }

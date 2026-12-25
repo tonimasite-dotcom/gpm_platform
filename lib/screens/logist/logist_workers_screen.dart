@@ -2,10 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../worker/worker_order_push_button.dart';
-
 import '../../main.dart' show gpmApi;
-import '../../widgets/adaptive_buttons.dart';
+import '../../theme/gpm_theme.dart';
 import '../../widgets/worker_rating.dart';
 import 'worker_profile_review_screen.dart';
 import 'worker_verification_screen.dart';
@@ -117,129 +115,287 @@ class _LogistWorkersScreenState extends State<LogistWorkersScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _heading() => Wrap(
+    alignment: WrapAlignment.spaceBetween,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    spacing: 6,
     children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-        child: Text(
-          'Исполнители',
-          style: Theme.of(context).textTheme.headlineSmall,
+      const Text(
+        'Исполнители',
+        style: TextStyle(
+          fontWeight: FontWeight.w800,
+          color: GpmColors.graphite,
+          fontSize: 19,
         ),
       ),
       if (gpmApi.isApiMode)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: OutlinedButton(
-            onPressed: _openVerificationQueue,
-            child: const GpmButtonContent(
-              icon: Icon(Icons.verified_user_outlined),
-              label: Text('Проверка документов'),
+        TextButton.icon(
+          onPressed: _openVerificationQueue,
+          style: TextButton.styleFrom(
+            foregroundColor: GpmColors.business,
+            backgroundColor: GpmColors.mint,
+            minimumSize: const Size(48, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            textStyle: const TextStyle(
+              fontFamily: 'Manrope',
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          icon: const Icon(Icons.verified_user_outlined, size: 17),
+          label: const Text('Проверка документов'),
+        ),
+    ],
+  );
+
+  Widget _searchBox() {
+    const outline = OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(13)),
+      borderSide: BorderSide(color: GpmColors.line),
+    );
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _search,
+      builder: (context, value, _) => TextField(
+        controller: _search,
+        onChanged: _searchChanged,
+        onSubmitted: (_) => _load(),
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: 'Имя, логин или телефон',
+          hintStyle: const TextStyle(fontSize: 14, color: GpmColors.muted),
+          isDense: true,
+          filled: true,
+          fillColor: GpmColors.surface,
+          contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          prefixIcon: const Icon(Icons.search_rounded, size: 21),
+          prefixIconConstraints: const BoxConstraints(minWidth: 42, minHeight: 46),
+          enabledBorder: outline,
+          focusedBorder: outline.copyWith(
+            borderSide: const BorderSide(color: GpmColors.business, width: 1.5),
+          ),
+          suffixIcon: value.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Очистить поиск',
+                  onPressed: () {
+                    _search.clear();
+                    _load();
+                  },
+                  icon: const Icon(Icons.close, size: 18),
+                ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: () => _load(),
+    child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+      children: [
+        _heading(),
+        const SizedBox(height: 6),
+        _searchBox(),
+        const SizedBox(height: 10),
+        if (_loading) const LinearProgressIndicator(),
+        if (_error != null) ...[
+          Text(_error!),
+          TextButton(
+            onPressed: () => _load(),
+            child: const Text('Повторить'),
+          ),
+        ],
+        if (_workers.isEmpty && !_loading && _error == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 32),
+            child: Text(
+              _search.text.trim().isEmpty
+                  ? 'Исполнителей пока нет'
+                  : 'Исполнители не найдены',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        for (final worker in _workers)
+          _DirectoryCard(
+            key: ValueKey(worker['id']),
+            worker: worker,
+            onTap: () => _openWorker(worker),
+          ),
+        if (_hasMore)
+          OutlinedButton(
+            onPressed: _loading ? null : () => _load(more: true),
+            child: const Text('Показать еще'),
+          ),
+      ],
+    ),
+  );
+}
+
+class _DirectoryCard extends StatelessWidget {
+  const _DirectoryCard({super.key, required this.worker, required this.onTap});
+
+  final Map<String, dynamic> worker;
+  final VoidCallback onTap;
+
+  String get _name {
+    for (final field in ['display_name', 'username']) {
+      final name = worker[field]?.toString().trim() ?? '';
+      if (name.isNotEmpty) return name;
+    }
+    return 'Исполнитель';
+  }
+
+  Widget _identity() {
+    final name = _name;
+    final initials = name.split(RegExp(r'\s+')).take(2)
+        .map((word) => word.characters.first.toUpperCase()).join();
+    final phone = worker['phone_number']?.toString().trim() ?? '';
+    final citizenship = switch (worker['nationality']) {
+      null => 'Гражданство не указано',
+      true => 'РФ',
+      _ => 'Не РФ',
+    };
+    final type = worker['employment_type'] == 'state' ? 'Штатный' : 'Наемник';
+    final inactive = worker['is_active'] == false;
+    return Row(
+      children: [
+        ExcludeSemantics(
+          child: CircleAvatar(
+            radius: 21,
+            backgroundColor: inactive ? GpmColors.page : GpmColors.mint,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: FittedBox(
+                child: Text(
+                  initials,
+                  style: TextStyle(
+                    color: inactive ? GpmColors.muted : GpmColors.business,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
-      if (gpmApi.isApiMode)
-        const WorkerOrderPushButton(verification: true),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: TextField(
-          controller: _search,
-          onChanged: _searchChanged,
-          onSubmitted: (_) => _load(),
-          textInputAction: TextInputAction.search,
-          decoration: const InputDecoration(
-            labelText: 'Поиск по имени, логину или телефону',
-            prefixIcon: Icon(Icons.search),
-          ),
-        ),
-      ),
-      const SizedBox(height: 8),
-      if (_loading) const LinearProgressIndicator(),
-      if (_error != null)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+        const SizedBox(width: 11),
+        Expanded(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(_error!),
-              TextButton(
-                onPressed: () => _load(),
-                child: const Text('Повторить'),
+              Tooltip(
+                message: name,
+                excludeFromSemantics: true,
+                child: Text(
+                  name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    height: 1.3,
+                    color: GpmColors.graphite,
+                  ),
+                ),
               ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 10,
+                runSpacing: 2,
+                children: [
+                  if (phone.isNotEmpty)
+                    Text(phone, style: const TextStyle(fontSize: 13)),
+                  Text(
+                    '$citizenship · $type',
+                    style: const TextStyle(color: Color(0xFF53647A), fontSize: 12),
+                  ),
+                ],
+              ),
+              if (inactive)
+                const Text(
+                  'Аккаунт отключен',
+                  style: TextStyle(color: GpmColors.redInk, fontWeight: FontWeight.w600),
+                ),
             ],
           ),
         ),
-      Expanded(
-        child: RefreshIndicator(
-          onRefresh: () => _load(),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            children: [
-              if (_workers.isEmpty && !_loading && _error == null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 32),
-                  child: Text(
-                    _search.text.trim().isEmpty
-                        ? 'Исполнителей пока нет'
-                        : 'Исполнители не найдены',
-                    textAlign: TextAlign.center,
-                  ),
+      ],
+    );
+  }
+
+  Widget _stat(String field, String label, Color ink) => Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(text: '$label '),
+        TextSpan(
+          text: '${worker[field] ?? 0}',
+          style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 14),
+        ),
+      ],
+    ),
+    style: const TextStyle(color: Color(0xFF53647A), fontSize: 12),
+  );
+
+  Widget _stats() => Semantics(
+    label: workerRatingSummary(worker),
+    excludeSemantics: true,
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        _stat('rating', 'Рейтинг', GpmColors.graphite),
+        _stat('success_requests', 'Успешно', GpmColors.business),
+        _stat('fail_requests', 'Не справился',
+            (worker['fail_requests'] ?? 0) == 0 ? GpmColors.graphite : GpmColors.redInk),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.only(bottom: 10),
+    elevation: 0,
+    color: GpmColors.surface,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: const BorderSide(color: GpmColors.softLine),
+    ),
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(13, 12, 12, 11),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final wide = box.maxWidth >= 48 * MediaQuery.textScalerOf(context).scale(15);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: _identity()),
+                    if (wide) ...[
+                      const SizedBox(width: 24),
+                      Expanded(child: _stats()),
+                    ],
+                    const SizedBox(width: 6),
+                    const Icon(Icons.chevron_right, size: 19, color: GpmColors.muted),
+                  ],
                 ),
-              for (final worker in _workers)
-                Card(
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    leading: const CircleAvatar(
-                      child: Icon(Icons.person_outline),
-                    ),
-                    title: Text(
-                      (worker['display_name'] ??
-                              worker['username'] ??
-                              'Исполнитель')
-                          .toString(),
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          [
-                            if ((worker['phone_number'] ?? '')
-                                .toString()
-                                .isNotEmpty)
-                              worker['phone_number'].toString(),
-                            worker['nationality'] == null
-                                ? 'Гражданство не указано'
-                                : worker['nationality'] == true
-                                ? 'РФ'
-                                : 'Не РФ',
-                            worker['employment_type'] == 'state'
-                                ? 'Штатный'
-                                : 'Наемник',
-                            if (worker['is_active'] == false)
-                              'Аккаунт отключен',
-                          ].join(' · '),
-                        ),
-                        Text(workerRatingSummary(worker)),
-                      ],
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _openWorker(worker),
-                  ),
-                ),
-              if (_hasMore)
-                OutlinedButton(
-                  onPressed: _loading ? null : () => _load(more: true),
-                  child: const Text('Показать еще'),
-                ),
-            ],
-          ),
+                if (!wide) ...[
+                  const Divider(height: 18, color: GpmColors.softLine),
+                  _stats(),
+                ],
+              ],
+            );
+          },
         ),
       ),
-    ],
+    ),
   );
 }

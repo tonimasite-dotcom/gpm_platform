@@ -8,7 +8,10 @@ import 'package:gpm_platform/services/gpm_api_service.dart';
 import 'package:gpm_platform/theme/gpm_theme.dart';
 
 class AdminTestApi extends GpmApiService {
-  AdminTestApi({required this.admin});
+  AdminTestApi({required this.admin, this.company = true, this.id = 2});
+
+  final bool company;
+  final int? id;
 
   final bool admin;
   int? updatedCrmId;
@@ -21,8 +24,8 @@ class AdminTestApi extends GpmApiService {
   @override
   Future<Map<String, dynamic>> getMyProfile() async => {
     'display_name': 'Тестовый логист',
-    'is_gpm_company_logist': true,
-    'crm_logist_id': 2,
+    'is_gpm_company_logist': company,
+    'crm_logist_id': id,
     'is_gpm_admin': admin,
     'access_level': 'admin',
     'max_orders': 25,
@@ -91,6 +94,24 @@ void main() {
     expect(api.ownPatch, isNotNull);
     expect(api.ownPatch!.containsKey('max_orders'), isFalse);
     expect(api.ownPatch!.containsKey('notify_new_orders'), isFalse);
+  });
+
+  testWidgets('incomplete or external profiles cannot expose admin controls', (tester) async {
+    for (final api in [
+      AdminTestApi(admin: true, company: false),
+      AdminTestApi(admin: true, id: null),
+      AdminTestApi(admin: true, id: 0),
+    ]) {
+      app.gpmApi = api;
+      await tester.pumpWidget(MaterialApp(
+        key: ObjectKey(api),
+        theme: buildGpmTheme(),
+        home: const Scaffold(body: LogistProfileScreen()),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Масштаб'), findsOneWidget);
+      expect(find.text('Управление логистами'), findsNothing);
+    }
   });
 
   testWidgets('admin manages another logist with unlimited default and reset', (tester) async {

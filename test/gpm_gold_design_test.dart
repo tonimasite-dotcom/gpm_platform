@@ -19,6 +19,7 @@ import 'package:gpm_platform/widgets/context_help.dart';
 import 'package:gpm_platform/widgets/adaptive_buttons.dart';
 import 'support/load_test_fonts.dart';
 import 'support/chat_review.dart';
+import 'support/profile_filters_review.dart';
 import 'package:gpm_platform/screens/client/client_home_screen.dart';
 import 'package:gpm_platform/widgets/gpm_line_icon.dart';
 import 'chat_threads_screen_test.dart' show ThreadsService;
@@ -142,6 +143,7 @@ Future<void> captureGold(
 
 void main() {
   setUpAll(loadMobileTestFonts);
+  registerProfileReview(captureGold);
 
   for (final (role, width, height, suffix) in [
     (ChatRole.worker, 360.0, 800.0, 'mobile'),

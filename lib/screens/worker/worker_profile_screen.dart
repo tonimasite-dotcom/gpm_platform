@@ -9,6 +9,7 @@ import '../../services/gpm_api_service.dart';
 import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
 import '../../widgets/display_settings.dart';
+import '../../widgets/profile_field_theme.dart';
 import '../../widgets/context_help.dart';
 import '../../widgets/passport_photo_guide.dart';
 import '../../utils/date_time_input_formatters.dart';
@@ -308,8 +309,8 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
           Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1280),
-              child: Form(
-                key: _formKey,
+              child: ProfileForm(
+                formKey: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -358,11 +359,6 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                                 ),
                                 validator: (value) => russianPhoneError(value),
                               ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          _AdaptiveRow(
-                            children: [
                               TextFormField(
                                 controller: _cities,
                                 decoration: const InputDecoration(
@@ -400,6 +396,7 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                           ),
                           const SizedBox(height: 12),
                           _AdaptiveRow(
+                            compactPair: true,
                             children: [
                               TextFormField(
                                 controller: _addressHouse,
@@ -700,13 +697,17 @@ class _Section extends StatelessWidget {
 class _AdaptiveRow extends StatelessWidget {
   final List<Widget> children;
 
-  const _AdaptiveRow({required this.children});
+  final bool compactPair;
+
+  const _AdaptiveRow({required this.children, this.compactPair = false});
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 680) {
+        final em = MediaQuery.textScalerOf(context).scale(16);
+        final threshold = compactPair ? 16 * em : 42.5 * em;
+        if (constraints.maxWidth < threshold) {
           return Column(
             children: [
               for (var index = 0; index < children.length; index++) ...[
@@ -976,8 +977,8 @@ class _PassportDialogState extends State<_PassportDialog> {
       content: SizedBox(
         width: 620,
         child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
+          child: ProfileForm(
+            formKey: _formKey,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1180,8 +1181,8 @@ class _NpdDialogState extends State<_NpdDialog> {
       title: const Text('Подтверждение самозанятости'),
       content: SizedBox(
         width: 480,
-        child: Form(
-          key: _formKey,
+        child: ProfileForm(
+          formKey: _formKey,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,

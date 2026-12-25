@@ -230,7 +230,7 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
             child: WorkerOrderShortcuts(),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
             child: Align(
               alignment: Alignment.centerLeft,
               child: Wrap(
@@ -250,18 +250,39 @@ class _WorkerOrdersScreenState extends State<WorkerOrdersScreen> {
           ),
           LayoutBuilder(
             builder: (context, constraints) {
-              // Reserve room for the longest label with the current font size.
-              final em = MediaQuery.textScalerOf(context).scale(15);
-              final scroll = constraints.maxWidth / 3 < 6 * em + 16;
-              return TabBar(
-                isScrollable: scroll,
-                tabAlignment: scroll ? TabAlignment.center : TabAlignment.fill,
-                labelPadding: const EdgeInsets.symmetric(horizontal: 8),
-                tabs: const [
-                  Tab(text: 'Доступные'),
-                  Tab(text: 'Мои'),
-                  Tab(text: 'История'),
-                ],
+              final em = MediaQuery.textScalerOf(context).scale(14);
+              final scroll = (constraints.maxWidth - 24) / 3 < 6 * em + 12;
+              final height = em <= 17.5 ? 44.0 : em * 1.6 + 16;
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: TabBar(
+                  isScrollable: scroll,
+                  tabAlignment: scroll ? TabAlignment.start : TabAlignment.fill,
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  dividerHeight: 0,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicatorPadding: const EdgeInsets.symmetric(vertical: 3),
+                  indicator: BoxDecoration(
+                    color: GpmColors.mint,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFBDDFD8)),
+                  ),
+                  labelColor: GpmColors.business,
+                  unselectedLabelColor: const Color(0xFF53647A),
+                  labelStyle: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                  ),
+                  unselectedLabelStyle: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  splashBorderRadius: BorderRadius.circular(12),
+                  tabs: [
+                    for (final title in const ['Доступные', 'Мои', 'История'])
+                      Tab(height: height, text: title),
+                  ],
+                ),
               );
             },
           ),

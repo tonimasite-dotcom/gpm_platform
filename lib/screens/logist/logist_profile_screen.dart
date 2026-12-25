@@ -7,10 +7,9 @@ import '../../widgets/company_logist_crm_id_card.dart';
 
 import '../../main.dart' show gpmApi;
 import '../../services/demo_storage.dart';
-import '../../theme/gpm_theme.dart';
 import '../../widgets/display_settings.dart';
+import '../../widgets/profile_field_theme.dart';
 import '../../widgets/quick_start_guide.dart';
-import 'worker_verification_screen.dart';
 import 'logist_admin_screen.dart';
 
 class LogistProfileScreen extends StatefulWidget {
@@ -66,7 +65,9 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
           ? int.tryParse(data['crm_logist_id']?.toString() ?? '')
           : null;
       _department = data['department']?.toString() ?? _department;
-      _isAdmin = gpmApi.isApiMode && data['is_gpm_admin'] == true;
+      _isAdmin = gpmApi.isApiMode &&
+          (_crmLogistId ?? 0) > 0 &&
+          data['is_gpm_admin'] == true;
       _nameController.text =
           data['display_name']?.toString() ??
           data['name']?.toString() ??
@@ -152,17 +153,12 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
       color: Colors.transparent,
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        child: Form(
-          key: _formKey,
+        child: ProfileForm(
+          formKey: _formKey,
+          maxWidth: 780,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _ProfileHeader(
-                icon: Icons.support_agent,
-                title: 'Кабинет логиста',
-                subtitle: 'Проверьте рабочие контакты и город.',
-              ),
-              const SizedBox(height: 16),
               QuickStartGuide(
                 actions: [
                   if (_crmLogistId != null)
@@ -205,8 +201,8 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
                       title: 'Проверить документы',
                       preview: 'Паспорт и НПД',
                       instruction:
-                          'Паспорт и НПД исполнителей проверяйте в разделе '
-                          '«Проверка документов».',
+                          'Откройте «Исполнители» → «Проверка документов», '
+                          'чтобы проверить паспорт и НПД.',
                     ),
                   const GuideAction(
                     icon: Icons.task_alt,
@@ -236,25 +232,10 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
                 ),
                 const SizedBox(height: 16),
               ],
-              if (gpmApi.isApiMode && _crmLogistId != null) ...[
-                OutlinedButton(
-                  onPressed: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => const WorkerVerificationScreen(),
-                    ),
-                  ),
-                  child: const GpmButtonContent(
-                    icon: Icon(Icons.verified_user_outlined),
-                    label: Text('Проверка документов'),
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
               TextFormField(
                 controller: _nameController,
                 decoration: const InputDecoration(
                   labelText: 'ФИО',
-                  border: OutlineInputBorder(),
                 ),
                 validator: (value) => _required(value, 'Укажите ФИО'),
               ),
@@ -266,7 +247,6 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
                 autofillHints: const [AutofillHints.telephoneNumber],
                 decoration: const InputDecoration(
                   labelText: 'Телефон',
-                  border: OutlineInputBorder(),
                 ),
                 validator: (value) => russianPhoneError(value, required: false),
               ),
@@ -276,28 +256,33 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(
                   labelText: 'Email',
-                  border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: _department,
-                decoration: const InputDecoration(
+                isExpanded: true,
+                style: Theme.of(context).textTheme.bodyLarge,
+                decoration: InputDecoration(
                   labelText: 'Отдел',
-                  border: OutlineInputBorder(),
+                  // Compact desktop controls already deduct vertical padding.
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: Theme.of(context).visualDensity.vertical < 0 ? 12 : 6,
+                  ),
                 ),
                 items: const [
                   DropdownMenuItem(
                     value: 'operations',
-                    child: Text('Операционный отдел'),
+                    child: Text('Операционный отдел', overflow: TextOverflow.ellipsis),
                   ),
                   DropdownMenuItem(
                     value: 'key_accounts',
-                    child: Text('Ключевые клиенты'),
+                    child: Text('Ключевые клиенты', overflow: TextOverflow.ellipsis),
                   ),
                   DropdownMenuItem(
                     value: 'quality',
-                    child: Text('Контроль качества'),
+                    child: Text('Контроль качества', overflow: TextOverflow.ellipsis),
                   ),
                 ],
                 onChanged: (value) {
@@ -311,10 +296,8 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
                 decoration: const InputDecoration(
                   labelText: 'Города и районы',
                   hintText: 'Например: Москва, Химки, Красногорск',
-                  border: OutlineInputBorder(),
                 ),
               ),
-              const SizedBox(height: 12),
               if (!gpmApi.isApiMode) ...[
                 const SizedBox(height: 12),
                 TextFormField(
@@ -322,7 +305,6 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
                   maxLines: 3,
                   decoration: const InputDecoration(
                     labelText: 'Внутренняя заметка',
-                    border: OutlineInputBorder(),
                   ),
                 ),
               ],
@@ -336,52 +318,6 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ProfileHeader extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  const _ProfileHeader({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: GpmColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: GpmColors.line),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: GpmColors.red,
-              foregroundColor: Colors.white,
-              child: Icon(icon),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 4),
-                  Text(subtitle),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );

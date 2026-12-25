@@ -17,6 +17,7 @@ import '../../widgets/adaptive_buttons.dart';
 import '../../widgets/order_address_link.dart';
 import '../attendance/order_attendance.dart';
 import 'worker_profile_review_screen.dart';
+import 'publication_dates_dialog.dart';
 import '../client/client_create_order_screen.dart';
 import '../orders/order_draft_edit_screen.dart';
 import '../../services/order_push_platform.dart';
@@ -125,22 +126,9 @@ class _LogistOrdersScreenState extends State<LogistOrdersScreen> {
   }
 
   Future<void> _pickPublicationDates() async {
-    final picked = await showDateRangePicker(
+    final picked = await showDialog<DateTimeRange>(
       context: context,
-      initialDateRange: _publicationRange,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100, 12, 31),
-      initialEntryMode: DatePickerEntryMode.input,
-      helpText: 'Дата публикации',
-      fieldStartLabelText: 'С даты',
-      fieldEndLabelText: 'По дату',
-      fieldStartHintText: 'ДД.ММ.ГГГГ',
-      fieldEndHintText: 'ДД.ММ.ГГГГ',
-      errorFormatText: 'Проверьте дату: ДД.ММ.ГГГГ',
-      errorInvalidRangeText: 'Конец периода раньше начала',
-      cancelText: 'Отмена',
-      confirmText: 'Применить',
-      saveText: 'Применить',
+      builder: (_) => PublicationDatesDialog(initial: _publicationRange),
     );
     if (!mounted || picked == null) return;
     setState(() => _publicationRange = picked);
@@ -507,7 +495,6 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
     final color = orderStatusColor(order['status']);
     final pendingCount = order['pending_applications_count'] ?? 0;
     final assignedCount = order['assigned_count'] ?? 0;
-    final isExternalOrder = gpmApi.isExternalOrder(order);
 
     return Card(
       shape: orderCardShape,
@@ -524,10 +511,6 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
-                if (isExternalOrder) ...[
-                  const _StatusPill(text: 'Внешняя', color: Colors.indigo),
-                  const SizedBox(width: 6),
-                ],
                 _StatusPill(text: status, color: color),
               ],
             ),
@@ -1007,19 +990,6 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
               title,
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
-            if (isExternalOrder) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  const _StatusPill(
-                    text: 'Источник: внешняя система',
-                    color: Colors.indigo,
-                  ),
-                ],
-              ),
-            ],
             if (formatOrderPublishedAt(order['terms_changed_at']) != null) ...[
               const SizedBox(height: 8),
               OrderPublishedAtMarker(
