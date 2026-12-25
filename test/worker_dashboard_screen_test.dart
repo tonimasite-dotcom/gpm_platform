@@ -46,7 +46,7 @@ void main() {
     expect(find.text('Рейтинг'), findsOneWidget);
     expect(find.text('Выплаты'), findsOneWidget);
     expect(
-      find.text('Приведи друга - получи бонус от 3500 до 5000 рублей!'),
+      find.text('Приведи друга и получи бонус'),
       findsNothing,
     );
     expect(find.byIcon(Icons.card_giftcard), findsNothing);
@@ -79,12 +79,16 @@ void main() {
       find.descendant(
         of: find.byType(BottomSheet),
         matching: find.text(
-          'Приведи друга - получи бонус от 3500 до 5000 рублей!',
+          'Приведи друга и получи бонус',
         ),
       ),
       findsOneWidget,
     );
     expect(find.textContaining('Джи Пи Эм'), findsOneWidget);
+    expect(find.text('Друг отработал 5 смен'), findsOneWidget);
+    expect(find.text('3 500 ₽'), findsOneWidget);
+    expect(find.text('Друг отработал 10 смен'), findsOneWidget);
+    expect(find.text('5 000 ₽'), findsOneWidget);
     expect(find.byIcon(Icons.card_giftcard), findsOneWidget);
     expect(find.byIcon(Icons.card_giftcard_rounded), findsOneWidget);
     expect(find.text('@GPMHRDaria'), findsOneWidget);

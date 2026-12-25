@@ -9,6 +9,7 @@ import 'screens/auth/login_screen.dart';
 import 'screens/client/client_home_screen.dart';
 import 'screens/logist/logist_home_screen.dart';
 import 'screens/worker/worker_home_screen.dart';
+import 'screens/worker/worker_order_push_button.dart';
 import 'services/gpm_api_service.dart';
 import 'services/order_push_platform.dart';
 import 'services/chat_service.dart';
@@ -156,6 +157,15 @@ class _DevRoleSwitcherState extends State<DevRoleSwitcher> {
     );
   }
 
+  void _signOut() {
+    if (gpmApi.currentRole == 'client') {
+      unawaited(disableOrderPush().catchError((Object _) {}));
+    }
+    unawaited(gpmApi.logout());
+    chatService = ChatService(api: gpmApi);
+    widget.onSignedOut();
+  }
+
   @override
   Widget build(BuildContext context) {
     final child = switch (_role) {
@@ -168,10 +178,29 @@ class _DevRoleSwitcherState extends State<DevRoleSwitcher> {
       backgroundColor: GpmColors.page,
       body: Column(
         children: [
-          _GpmHeader(
-            role: _role,
-            onRoleChanged: (role) => setState(() => _role = role),
-            onSignedOut: widget.onSignedOut,
+          GpmHeader(
+            menu: gpmApi.requiresAuth
+                ? WorkerOrderPushButton(
+                    key: ValueKey(_role),
+                    assignmentOwner: _role != DevRole.worker,
+                  )
+                : SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SegmentedButton<DevRole>(
+                      segments: [
+                        for (final role in DevRole.values)
+                          ButtonSegment(
+                            value: role,
+                            icon: Icon(role.icon),
+                            label: Text(role.label),
+                          ),
+                      ],
+                      selected: {_role},
+                      onSelectionChanged: (selection) =>
+                          setState(() => _role = selection.first),
+                    ),
+                  ),
+            onSignOut: gpmApi.requiresAuth ? _signOut : null,
           ),
           Expanded(
             child: Center(
@@ -187,72 +216,39 @@ class _DevRoleSwitcherState extends State<DevRoleSwitcher> {
   }
 }
 
-class _GpmHeader extends StatelessWidget {
-  final DevRole role;
-  final ValueChanged<DevRole> onRoleChanged;
-  final VoidCallback onSignedOut;
+class GpmHeader extends StatelessWidget {
+  const GpmHeader({super.key, required this.menu, this.onSignOut});
 
-  const _GpmHeader({
-    required this.role,
-    required this.onRoleChanged,
-    required this.onSignedOut,
-  });
+  final Widget menu;
+  final VoidCallback? onSignOut;
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
       bottom: false,
       child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         decoration: const BoxDecoration(
           color: GpmColors.surface,
           border: Border(bottom: BorderSide(color: GpmColors.line)),
         ),
         child: Row(
           children: [
-            const _GpmLogo(),
+            const GpmLogoImage(width: 104),
             const SizedBox(width: 12),
             Expanded(
-              child: gpmApi.requiresAuth
-                  ? Align(
-                      alignment: Alignment.centerLeft,
-                      child: Chip(
-                        avatar: Icon(role.icon, size: 18),
-                        label: Text(role.label),
-                      ),
-                    )
-                  : SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: SegmentedButton<DevRole>(
-                        segments: DevRole.values
-                            .map(
-                              (item) => ButtonSegment<DevRole>(
-                                value: item,
-                                icon: Icon(item.icon),
-                                label: Text(item.label),
-                              ),
-                            )
-                            .toList(),
-                        selected: {role},
-                        onSelectionChanged: (selection) {
-                          onRoleChanged(selection.first);
-                        },
-                      ),
-                    ),
+              child: Align(
+                alignment: onSignOut == null
+                    ? Alignment.centerLeft
+                    : Alignment.centerRight,
+                child: menu,
+              ),
             ),
-            if (gpmApi.requiresAuth) ...[
+            if (onSignOut != null) ...[
               const SizedBox(width: 8),
               IconButton(
                 tooltip: 'Выйти',
-                onPressed: () {
-                  if (gpmApi.currentRole == 'client') {
-                    unawaited(disableOrderPush().catchError((Object _) {}));
-                  }
-                  unawaited(gpmApi.logout());
-                  chatService = ChatService(api: gpmApi);
-                  onSignedOut();
-                },
+                onPressed: onSignOut,
                 icon: const Icon(Icons.logout),
               ),
             ],
@@ -260,14 +256,5 @@ class _GpmHeader extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class _GpmLogo extends StatelessWidget {
-  const _GpmLogo();
-
-  @override
-  Widget build(BuildContext context) {
-    return const GpmLogoImage(width: 104);
   }
 }

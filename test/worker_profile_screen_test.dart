@@ -40,6 +40,13 @@ void main() {
 
     expect(find.text('Как начать работу'), findsOneWidget);
     expect(find.text('Заполнить профиль'), findsOneWidget);
+    expect(find.byType(ContextHelpButton), findsNWidgets(2));
+    await tester.tap(find.text('Заполнить профиль'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('города работы через запятую'), findsOneWidget);
+    await tester.tap(find.text('Понятно'));
+    await tester.pumpAndSettle();
+
     final docsTile = find.text('Проверить документы');
     await tester.ensureVisible(docsTile);
     await tester.tap(docsTile);
@@ -55,6 +62,7 @@ void main() {
     await tester.tap(orderTile);
     await tester.pumpAndSettle();
     expect(find.textContaining('чат заявки'), findsOneWidget);
+    expect(find.textContaining('Отклик на рассмотрении'), findsOneWidget);
     await tester.tap(find.text('Понятно'));
     await tester.pumpAndSettle();
 

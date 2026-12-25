@@ -326,7 +326,6 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                     const SizedBox(height: 16),
                     _Section(
                       title: 'Основные данные',
-                      help: HelpTopics.workerProfile,
                       child: Column(
                         children: [
                           _AdaptiveRow(
@@ -727,14 +726,11 @@ class _ProfileHeader extends StatelessWidget {
 class _Section extends StatelessWidget {
   final String title;
   final Widget child;
-  final HelpTopic? help;
 
-  const _Section({required this.title, required this.child, this.help});
+  const _Section({required this.title, required this.child});
 
   @override
   Widget build(BuildContext context) {
-    final topic = help;
-    final heading = Text(title, style: Theme.of(context).textTheme.titleMedium);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -745,10 +741,7 @@ class _Section extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (topic == null)
-            heading
-          else
-            HelpLabel(label: heading, topic: topic),
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 12),
           child,
         ],
