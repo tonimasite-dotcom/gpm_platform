@@ -92,10 +92,10 @@ class GuideArt extends CustomPainter {
     _box(c, const Rect.fromLTWH(11, 20, 76, 53), 9, const Color(0xFF00786C));
     _box(c, const Rect.fromLTWH(10, 17, 76, 53), 9, _paper);
     c.drawRRect(
-      const RRect.fromRectAndCorners(
-        Rect.fromLTWH(10, 17, 76, 14),
-        topLeft: Radius.circular(9),
-        topRight: Radius.circular(9),
+      RRect.fromRectAndCorners(
+        const Rect.fromLTWH(10, 17, 76, 14),
+        topLeft: const Radius.circular(9),
+        topRight: const Radius.circular(9),
       ),
       Paint()..color = const Color(0xFF1AD3AC),
     );
