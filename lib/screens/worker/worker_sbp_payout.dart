@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../registration/registration_phone_input.dart';
 import '../../theme/gpm_theme.dart';
 import '../../widgets/adaptive_buttons.dart';
+import '../../widgets/profile_field_theme.dart';
 
 String? normalizeSbpPhone(String value) => normalizeRussianPhone(value);
 
@@ -216,8 +217,8 @@ class _SbpEditorState extends State<_SbpEditor> {
     final ownPhone = normalizeSbpPhone(widget.profilePhone);
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
-      child: Form(
-        key: _form,
+      child: ProfileForm(
+        formKey: _form,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

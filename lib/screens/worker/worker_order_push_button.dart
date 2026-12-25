@@ -11,11 +11,11 @@ import '../../theme/gpm_theme.dart';
 class WorkerOrderPushButton extends StatefulWidget {
   const WorkerOrderPushButton({
     super.key,
-    this.verification = false,
+    this.companyAccess,
     this.assignmentOwner = false,
-  }) : assert(!verification || !assignmentOwner);
+  }) : assert(companyAccess == null || assignmentOwner);
 
-  final bool verification;
+  final Future<bool>? companyAccess;
   final bool assignmentOwner;
 
   @override
@@ -24,7 +24,9 @@ class WorkerOrderPushButton extends StatefulWidget {
 
 class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
   String? _publicKey;
-  bool _enabled = false;
+  bool? _enabled;
+  bool? _documents;
+  bool _company = false;
   bool _busy = false;
 
   @override
@@ -36,12 +38,25 @@ class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
   Future<void> _prepare() async {
     final session = gpmApi.sessionRevision;
     try {
-      final settings = widget.verification
-          ? await gpmApi.getVerificationPushSettings()
-          : widget.assignmentOwner
-              ? await getAssignmentPushSettings(gpmApi)
-              : await gpmApi.getOrderPushSettings();
-      final publicKey = settings['public_key'];
+      Map<String, dynamic>? settings;
+      Map<String, dynamic>? documents;
+      try {
+        settings = widget.assignmentOwner
+            ? await getAssignmentPushSettings(gpmApi)
+            : await gpmApi.getOrderPushSettings();
+      } catch (_) {
+        // A failure on one topic should not prevent use of the other.
+      }
+      final company = await widget.companyAccess == true;
+      if (!mounted || session != gpmApi.sessionRevision) return;
+      if (company) {
+        try {
+          documents = await gpmApi.getVerificationPushSettings();
+        } catch (_) {
+          // Unavailable topics have no switch until the next session.
+        }
+      }
+      final publicKey = settings?['public_key'] ?? documents?['public_key'];
       if (publicKey is! String || !mounted || session != gpmApi.sessionRevision) {
         return;
       }
@@ -51,21 +66,40 @@ class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
       }
       setState(() {
         _publicKey = publicKey;
-        _enabled = settings['enabled'] == true && device == 'subscribed';
+        // Both topics share a single browser subscription.
+        _company = company;
+        _enabled = settings?['public_key'] == publicKey
+            ? settings?['enabled'] == true && device == 'subscribed'
+            : null;
+        _documents = documents?['public_key'] == publicKey
+            ? documents?['enabled'] == true && device == 'subscribed'
+            : null;
       });
     } catch (_) {
       // The order list remains available when this browser cannot use push.
     }
   }
 
-  Future<void> _toggle() async {
+  Future<void> _toggle({bool documents = false}) async {
     final session = gpmApi.sessionRevision;
-    final wasEnabled = _enabled;
+    final wasEnabled = documents ? _documents : _enabled;
+    if (_busy || wasEnabled == null) return;
+    void update(bool value) {
+      if (!mounted || session != gpmApi.sessionRevision) return;
+      setState(() {
+        if (documents) {
+          _documents = value;
+        } else {
+          _enabled = value;
+        }
+      });
+    }
+
     setState(() => _busy = true);
     try {
       if (wasEnabled) {
         var keepDevice = false;
-        if (widget.verification) {
+        if (documents) {
           keepDevice = await unsubscribeFromVerificationPushKeepingDevice(gpmApi);
         } else if (widget.assignmentOwner) {
           keepDevice = await unsubscribeFromAssignmentPush(gpmApi);
@@ -73,23 +107,23 @@ class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
           await gpmApi.unsubscribeFromOrderPush();
         }
         if (!mounted || session != gpmApi.sessionRevision) return;
-        setState(() => _enabled = false);
+        update(false);
         if (!keepDevice) await disableOrderPush();
       } else {
         final data = await enableOrderPush(_publicKey!);
         if (!mounted || session != gpmApi.sessionRevision) return;
         final subscription = jsonDecode(data) as Map<String, dynamic>;
-        if (widget.verification) {
+        if (documents) {
           await gpmApi.subscribeToVerificationPush(subscription);
         } else if (widget.assignmentOwner) {
           await subscribeToAssignmentPush(gpmApi, subscription);
         } else {
           await gpmApi.subscribeToOrderPush(subscription);
         }
-        if (mounted) setState(() => _enabled = true);
+        update(true);
       }
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || session != gpmApi.sessionRevision) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -107,53 +141,122 @@ class _WorkerOrderPushButtonState extends State<WorkerOrderPushButton> {
   @override
   Widget build(BuildContext context) {
     if (_publicKey == null) return const SizedBox.shrink();
-    if (!widget.verification) {
-      return OrderPushBell(
-        subscribed: _enabled,
-        assignmentOwner: widget.assignmentOwner,
-        onPressed: _busy ? null : _toggle,
+    if (_company) {
+      return LogistPushMenu(
+        assignments: _enabled,
+        documents: _documents,
+        onAssignments: _busy ? null : () => _toggle(),
+        onDocuments: _busy ? null : () => _toggle(documents: true),
       );
     }
-
-    return Align(
-      alignment: Alignment.centerRight,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: TextButton.icon(
-          onPressed: _busy ? null : _toggle,
-          icon: Icon(
-            _enabled ? Icons.notifications_off_outlined : Icons.notifications_active_outlined,
-          ),
-          label: Text(
-            _enabled
-                ? 'Выключить уведомления о паспортах'
-                : 'Включить уведомления о паспортах',
-          ),
-        ),
-      ),
+    return OrderPushBell(
+      subscribed: _enabled == true,
+      assignmentOwner: widget.assignmentOwner,
+      onPressed: _busy ? null : () => _toggle(),
     );
   }
 }
 
-/// One tap still starts the browser subscription directly from a user gesture.
+/// One header bell. Each switch directly invokes its own browser gesture.
+class LogistPushMenu extends StatelessWidget {
+  const LogistPushMenu({
+    super.key,
+    required this.assignments,
+    required this.documents,
+    required this.onAssignments,
+    required this.onDocuments,
+  });
+
+  final bool? assignments;
+  final bool? documents;
+  final VoidCallback? onAssignments;
+  final VoidCallback? onDocuments;
+
+  Widget _item(String title, bool? enabled, VoidCallback? action) {
+    return SwitchListTile.adaptive(
+      value: enabled == true,
+      onChanged: enabled == null || action == null ? null : (_) => action(),
+      activeThumbColor: GpmColors.business,
+      activeTrackColor: const Color(0xFFA8DFD5),
+      title: Text(
+        title,
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      ),
+      subtitle: enabled == null ? const Text('Недоступно') : null,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final available = MediaQuery.sizeOf(context).width - 32;
+    final width = available < 328 ? available : 328.0;
+    return MenuAnchor(
+      style: MenuStyle(
+        backgroundColor: const WidgetStatePropertyAll(GpmColors.surface),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 6)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        ),
+        alignment: AlignmentDirectional.bottomEnd,
+      ),
+      menuChildren: [
+        SizedBox(
+          width: width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 10, 16, 6),
+                child: Text(
+                  'Уведомления',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+              ),
+              _item('Об отказах от заявок', assignments, onAssignments),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              _item('О паспортах', documents, onDocuments),
+            ],
+          ),
+        ),
+      ],
+      builder: (context, controller, _) => OrderPushBell(
+        subscribed: assignments == true || documents == true,
+        assignmentOwner: true,
+        preferences: true,
+        onPressed: () {
+          if (controller.isOpen) {
+            controller.close();
+          } else {
+            controller.open();
+          }
+        },
+      ),
+    );
+  }
+}
 class OrderPushBell extends StatelessWidget {
   const OrderPushBell({
     super.key,
     required this.subscribed,
+    this.preferences = false,
     required this.assignmentOwner,
     required this.onPressed,
   });
 
   final bool subscribed;
+  final bool preferences;
   final bool assignmentOwner;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     final topic = assignmentOwner ? 'об отказах' : 'о заявках';
-    final action = subscribed
-        ? 'Выключить уведомления $topic'
-        : 'Включить уведомления $topic';
+    final action = preferences
+        ? 'Настроить уведомления'
+        : subscribed
+            ? 'Выключить уведомления $topic'
+            : 'Включить уведомления $topic';
     final status = subscribed ? 'Вкл' : 'Выкл';
     final ink = subscribed ? GpmColors.business : GpmColors.graphite;
     return LayoutBuilder(
@@ -161,8 +264,8 @@ class OrderPushBell extends StatelessWidget {
         final compact = MediaQuery.sizeOf(context).width < 600 ||
             constraints.maxWidth < 24 * MediaQuery.textScalerOf(context).scale(14);
         return Semantics(
-          label: 'Уведомления $topic',
-          toggled: subscribed,
+          label: preferences ? 'Уведомления, $status' : 'Уведомления $topic',
+          toggled: preferences ? null : subscribed,
           hint: action,
           child: Tooltip(
             message: action,
@@ -193,7 +296,9 @@ class OrderPushBell extends StatelessWidget {
                           : Icons.notifications_off_outlined,
                       size: 21,
                     ),
-              label: ExcludeSemantics(child: Text(compact ? status : action)),
+              label: ExcludeSemantics(
+                child: Text(compact ? status : preferences ? 'Уведомления · $status' : action),
+              ),
             ),
           ),
         );

@@ -8,6 +8,7 @@ import '../../main.dart' show gpmApi;
 import '../../services/demo_storage.dart';
 import '../../theme/gpm_theme.dart';
 import '../../widgets/display_settings.dart';
+import '../../widgets/profile_field_theme.dart';
 
 class ClientProfileScreen extends StatefulWidget {
   const ClientProfileScreen({super.key});
@@ -189,8 +190,9 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
       color: Colors.transparent,
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        child: Form(
-          key: _formKey,
+        child: ProfileForm(
+          formKey: _formKey,
+          maxWidth: 780,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -236,7 +238,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   controller: _companyController,
                   decoration: const InputDecoration(
                     labelText: 'Название компании',
-                    border: OutlineInputBorder(),
                   ),
                   validator: (value) =>
                       _required(value, 'Укажите название компании'),
@@ -247,7 +248,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
                     labelText: 'ИНН',
-                    border: OutlineInputBorder(),
                   ),
                   validator: (value) => _required(value, 'Укажите ИНН'),
                 ),
@@ -257,7 +257,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
                     labelText: 'КПП',
-                    border: OutlineInputBorder(),
                   ),
                   validator: (value) => _required(value, 'Укажите КПП'),
                 ),
@@ -267,7 +266,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
                     labelText: 'ОГРН',
-                    border: OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -276,7 +274,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   controller: _nameController,
                   decoration: const InputDecoration(
                     labelText: 'ФИО',
-                    border: OutlineInputBorder(),
                   ),
                   validator: (value) => _required(value, 'Укажите ФИО'),
                 ),
@@ -288,7 +285,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   labelText: isLegal
                       ? 'Контактное лицо'
                       : 'Как к вам обращаться',
-                  border: const OutlineInputBorder(),
                 ),
                 validator: (value) => _required(value, 'Укажите контакт'),
               ),
@@ -300,7 +296,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                 autofillHints: const [AutofillHints.telephoneNumber],
                 decoration: const InputDecoration(
                   labelText: 'Телефон',
-                  border: OutlineInputBorder(),
                 ),
                 validator: (value) => russianPhoneError(value),
               ),
@@ -310,7 +305,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(
                   labelText: 'Email',
-                  border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
@@ -318,7 +312,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                 controller: _addressController,
                 decoration: const InputDecoration(
                   labelText: 'Основной адрес',
-                  border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 16),
@@ -364,7 +357,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   controller: _legalAddressController,
                   decoration: const InputDecoration(
                     labelText: 'Юридический адрес',
-                    border: OutlineInputBorder(),
                   ),
                   validator: (value) =>
                       _required(value, 'Укажите юридический адрес'),
@@ -375,7 +367,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
                     labelText: 'Расчетный счет',
-                    border: OutlineInputBorder(),
                   ),
                   validator: (value) =>
                       _required(value, 'Укажите расчетный счет'),
@@ -385,7 +376,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   controller: _bankController,
                   decoration: const InputDecoration(
                     labelText: 'Банк',
-                    border: OutlineInputBorder(),
                   ),
                   validator: (value) => _required(value, 'Укажите банк'),
                 ),
@@ -395,7 +385,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
                     labelText: 'БИК',
-                    border: OutlineInputBorder(),
                   ),
                   validator: (value) => _required(value, 'Укажите БИК'),
                 ),
@@ -405,7 +394,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
                     labelText: 'Корреспондентский счет',
-                    border: OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -414,7 +402,6 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
                   keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(
                     labelText: 'Email для документов',
-                    border: OutlineInputBorder(),
                   ),
                 ),
               ],

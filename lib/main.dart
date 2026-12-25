@@ -147,6 +147,11 @@ class DevRoleSwitcher extends StatefulWidget {
 
 class _DevRoleSwitcherState extends State<DevRoleSwitcher> {
   late DevRole _role;
+  // The menu and the directory must use the same permission for this session.
+  late final Future<bool>? _companyAccess = gpmApi.requiresAuth &&
+          _role == DevRole.logist
+      ? gpmApi.isCompanyLogist().catchError((Object _) => false)
+      : null;
 
   @override
   void initState() {
@@ -171,7 +176,7 @@ class _DevRoleSwitcherState extends State<DevRoleSwitcher> {
     final child = switch (_role) {
       DevRole.client => const ClientHomeScreen(),
       DevRole.worker => const WorkerHomeScreen(),
-      DevRole.logist => const LogistHomeScreen(),
+      DevRole.logist => LogistHomeScreen(companyAccess: _companyAccess),
     };
 
     return Scaffold(
@@ -183,6 +188,7 @@ class _DevRoleSwitcherState extends State<DevRoleSwitcher> {
                 ? WorkerOrderPushButton(
                     key: ValueKey(_role),
                     assignmentOwner: _role != DevRole.worker,
+                    companyAccess: _companyAccess,
                   )
                 : SingleChildScrollView(
                     scrollDirection: Axis.horizontal,

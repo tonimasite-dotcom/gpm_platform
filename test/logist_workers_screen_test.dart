@@ -128,6 +128,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.text('Проверка документов'), findsNothing);
       await tester.tap(find.text('Как начать работу'));
       await tester.pumpAndSettle();
 
@@ -226,7 +227,7 @@ void main() {
     await tester.tap(find.text('Исполнители'));
     await tester.pumpAndSettle();
     expect(
-      find.textContaining('Рейтинг: -3 · Успешно: 2 · Не справился: 4'),
+      find.bySemanticsLabel(RegExp('Рейтинг: -3 · Успешно: 2 · Не справился: 4')),
       findsOneWidget,
     );
     await tester.tap(find.text('Рабочий без заказов'));

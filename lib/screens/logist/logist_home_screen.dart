@@ -13,7 +13,9 @@ import 'worker_verification_screen.dart';
 import '../../services/order_push_platform.dart';
 
 class LogistHomeScreen extends StatefulWidget {
-  const LogistHomeScreen({super.key});
+  const LogistHomeScreen({super.key, this.companyAccess});
+
+  final Future<bool>? companyAccess;
 
   @override
   State<LogistHomeScreen> createState() => _LogistHomeScreenState();
@@ -22,7 +24,8 @@ class LogistHomeScreen extends StatefulWidget {
 class _LogistHomeScreenState extends State<LogistHomeScreen> {
   int _currentIndex = 0;
   final Set<int> _visited = {0};
-  late final Future<bool> _companyAccess = gpmApi.isCompanyLogist();
+  late final Future<bool> _companyAccess =
+      widget.companyAccess ?? gpmApi.isCompanyLogist();
 
   @override
   void initState() {

@@ -52,7 +52,11 @@ void main() {
       expect(find.descendant(of: header, matching: push), findsOneWidget);
       final button = tester.widget<WorkerOrderPushButton>(push);
       expect(button.assignmentOwner, role != app.DevRole.worker);
-      expect(button.verification, isFalse);
+      if (role == app.DevRole.logist) {
+        expect(await button.companyAccess, isTrue);
+      } else {
+        expect(button.companyAccess, isNull);
+      }
       // The VM has no browser push service. It must not pretend to be off.
       expect(find.byType(OrderPushBell), findsNothing);
       expect(tester.takeException(), isNull);
