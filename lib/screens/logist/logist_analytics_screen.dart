@@ -45,7 +45,9 @@ class _LogistAnalyticsScreenState extends State<LogistAnalyticsScreen> {
 
   Future<void> _refresh() async {
     final request = _load();
-    setState(() => _future = request);
+    setState(() {
+      _future = request;
+    });
     try {
       await request;
     } catch (_) {
@@ -195,9 +197,12 @@ class _Staffing extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Назначено',
-                    style: TextStyle(color: Color(0xffd0f7ec), fontWeight: FontWeight.w600),
+                  const Tooltip(
+                    message: 'Назначенные и требуемые места по всем заказам',
+                    child: Text(
+                      'Назначено',
+                      style: TextStyle(color: Color(0xffd0f7ec), fontWeight: FontWeight.w600),
+                    ),
                   ),
                   const SizedBox(height: 3),
                   Text.rich(
@@ -372,7 +377,10 @@ class _Highlights extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               item(
-                const Icon(Icons.currency_ruble_rounded, size: 19, color: _mintInk),
+                const Tooltip(
+                  message: 'Среднее по всем указанным ставкам за час и за смену',
+                  child: Icon(Icons.currency_ruble_rounded, size: 19, color: _mintInk),
+                ),
                 'Средняя ставка', rate == 0 ? '—' : '$rate ₽', GpmColors.mint,
               ),
             ],
@@ -563,7 +571,7 @@ class _UpcomingItem extends StatelessWidget {
     );
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < MediaQuery.textScalerOf(context).scale(315)) {
+        if (constraints.maxWidth < MediaQuery.textScalerOf(context).scale(282)) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

@@ -123,12 +123,13 @@ class _ProfileApi extends GpmApiService {
   Future<Map<String, dynamic>> getOrderAttendance(String orderId) async => {
     'order_id': orderId,
     'attendance': [
-      for (var j = 0; j < _crews[int.parse(orderId.split('-').last)].$3; j++)
-        {
-          'worker_account_id': 'demo-$j',
-          'worker_name': 'Исполнитель ${j + 1}',
-          'status': 'not_started',
-        },
+      if (role == app.DevRole.logist)
+        for (var j = 0; j < _crews[int.parse(orderId.split('-').last)].$3; j++)
+          {
+            'worker_account_id': 'demo-$j',
+            'worker_name': 'Исполнитель ${j + 1}',
+            'status': 'not_started',
+          },
     ],
   };
 
@@ -298,12 +299,18 @@ void registerProfileReview(ProfileCapture capture) {
           await shot('analytics');
           await tap(find.byTooltip('Обновить'));
           expect(find.text('80%'), findsWidgets);
+          if (size == 'desktop') {
+            scale.setScale(120);
+            await tester.pumpAndSettle();
+          }
           final feed = find.byType(ListView);
           await tester.drag(feed, const Offset(0, -1200));
           await tester.pumpAndSettle();
           expect(find.textContaining('Внешняя'), findsNothing);
           expect(find.text('За смену'), findsOneWidget);
           await shot('modes');
+          scale.setScale(100);
+          await tester.pumpAndSettle();
           await tap(find.text('Исполнители'));
           expect(find.text('Проверка документов'), findsOneWidget);
           expect(find.textContaining('уведомления о паспортах'), findsNothing);
