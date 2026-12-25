@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../main.dart' show previewProfile;
 import '../../widgets/gpm_bottom_navigation_bar.dart';
 import '../../widgets/gpm_line_icon.dart';
 import '../../models/chat_models.dart';
@@ -16,7 +17,7 @@ class WorkerHomeScreen extends StatefulWidget {
 }
 
 class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
-  int _currentIndex = 0;
+  late int _currentIndex = previewProfile ? 4 : 0;
   int _pendingChanges = 0;
   final Set<int> _visited = {0};
 

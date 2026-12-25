@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../main.dart' show gpmApi;
+import '../../main.dart' show gpmApi, previewProfile;
 import '../../widgets/gpm_bottom_navigation_bar.dart';
 import '../../widgets/gpm_line_icon.dart';
 import '../../models/chat_models.dart';
@@ -22,7 +22,7 @@ class LogistHomeScreen extends StatefulWidget {
 }
 
 class _LogistHomeScreenState extends State<LogistHomeScreen> {
-  int _currentIndex = 0;
+  late int _currentIndex = previewProfile ? 4 : 0;
   final Set<int> _visited = {0};
   late final Future<bool> _companyAccess =
       widget.companyAccess ?? gpmApi.isCompanyLogist();
