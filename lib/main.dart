@@ -49,13 +49,33 @@ void main() async {
     return;
   }
 
-  gpmApi = GpmApiService();
+  final role = Uri.base.queryParameters['guide'];
+  gpmApi = mode == 'demo' &&
+          apiUrl.isEmpty &&
+          const ['worker', 'company', 'external'].contains(role)
+      ? _ProfilePreview(role!)
+      : GpmApiService();
   bitrix24 = gpmApi;
   supabase = SupabaseCompatibilityLayer(gpmApi);
   chatService = ChatService(api: gpmApi);
 
   runApp(const GpmApp());
 }
+
+/// Only for the isolated UI review with synthetic data.
+class _ProfilePreview extends GpmApiService {
+  _ProfilePreview(this.kind);
+  final String kind;
+
+  @override
+  String get currentRole => kind == 'worker' ? 'worker' : 'logist';
+
+  @override
+  Future<bool> isCompanyLogist() async => kind == 'company';
+}
+
+bool get previewProfile =>
+    Uri.base.queryParameters.containsKey('guide') && gpmApi is _ProfilePreview;
 
 class GpmApp extends StatefulWidget {
   const GpmApp({super.key});
@@ -184,7 +204,15 @@ class _DevRoleSwitcherState extends State<DevRoleSwitcher> {
       body: Column(
         children: [
           GpmHeader(
-            menu: gpmApi.requiresAuth
+            menu: previewProfile
+                ? const Text(
+                    'Демо',
+                    style: TextStyle(
+                      color: GpmColors.business,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  )
+                : gpmApi.requiresAuth
                 ? WorkerOrderPushButton(
                     key: ValueKey(_role),
                     assignmentOwner: _role != DevRole.worker,
