@@ -31,6 +31,7 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
 
   String _department = 'operations';
   bool _isAdmin = false;
+  bool? _companyGuide;
   bool _profileLoaded = false;
   int? _crmLogistId;
 
@@ -61,7 +62,8 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
           data = jsonDecode(raw) as Map<String, dynamic>;
         }
       }
-      _crmLogistId = data['is_gpm_company_logist'] == true
+      _companyGuide = data['is_gpm_company_logist'] == true;
+      _crmLogistId = _companyGuide == true
           ? int.tryParse(data['crm_logist_id']?.toString() ?? '')
           : null;
       _department = data['department']?.toString() ?? _department;
@@ -159,62 +161,64 @@ class _LogistProfileScreenState extends State<LogistProfileScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              QuickStartGuide(
-                actions: [
-                  if (_crmLogistId != null)
-                    const GuideAction(
-                      icon: Icons.assignment_outlined,
-                      title: 'Найти заявку из TS',
-                      preview: 'CRM ID и заказы',
+              if (_companyGuide != null) ...[
+                QuickStartGuide(
+                  actions: [
+                    if (_companyGuide == true)
+                      GuideStep(
+                        picture: GuidePicture.orders,
+                        title: 'Найти заявку из TS',
+                        instruction: (_crmLogistId ?? 0) > 0
+                            ? 'Скопируйте свой ID для CRM из профиля. Укажите его '
+                                  'в TS при отправке заявки в приложение. '
+                                  'В GPM откройте заявку в разделе «Заказы».'
+                            : 'Для получения заявок из TS нужен ID для CRM. '
+                                  'Если его нет в профиле, обратитесь к администратору.',
+                      )
+                    else
+                      const GuideStep(
+                        picture: GuidePicture.orders,
+                        title: 'Опубликовать заказ',
+                        instruction:
+                            'В разделе «Заказы» нажмите «Создать». Заполните '
+                            'черновик, проверьте условия и нажмите «Опубликовать».',
+                      ),
+                    const GuideStep(
+                      picture: GuidePicture.team,
+                      title: 'Собрать команду',
                       instruction:
-                          'Назначьте заявку на свой CRM ID в TS. Когда заявка '
-                          'появится в GPM, откройте ее в разделе «Заказы».',
-                    )
-                  else
-                    const GuideAction(
-                      icon: Icons.add_task,
-                      title: 'Опубликовать заказ',
-                      preview: 'Создать черновик',
-                      instruction:
-                          'В разделе «Заказы» нажмите «Создать», заполните черновик '
-                          'и нажмите «Опубликовать».',
+                          'Откройте «Отклики исполнителей» в заявке и подтвердите '
+                          'выбранные отклики. Обсудите детали смены с исполнителями '
+                          'в чате заявки.',
                     ),
-                  const GuideAction(
-                    icon: Icons.group_outlined,
-                    title: 'Назначить исполнителей',
-                    preview: 'Отклики и чат заявки',
-                    instruction:
-                        'Откройте «Отклики исполнителей». Подтвердите выбранные '
-                        'отклики. Детали смены обсудите в чате заявки.',
-                  ),
-                  const GuideAction(
-                    icon: Icons.schedule,
-                    title: 'Проверить табель',
-                    preview: 'Приход, уход, спорные отметки',
-                    instruction:
-                        'В деталях заявки проверьте отметки прихода и ухода. '
-                        'В QR-табеле разберите спорные отметки, если они появятся.',
-                  ),
-                  if (_crmLogistId != null)
-                    const GuideAction(
-                      icon: Icons.verified_user_outlined,
-                      title: 'Проверить документы',
-                      preview: 'Паспорт и НПД',
+                    const GuideStep(
+                      picture: GuidePicture.clock,
+                      title: 'Проверить табель',
                       instruction:
-                          'Откройте «Исполнители» → «Проверка документов», '
-                          'чтобы проверить паспорт и НПД.',
+                          'В заявке проверьте время прихода и ухода каждого '
+                          'исполнителя. Спорные отметки разберите в QR-табеле.',
                     ),
-                  const GuideAction(
-                    icon: Icons.task_alt,
-                    title: 'Принять работу',
-                    preview: 'Оценка и приемка',
-                    instruction:
-                        'Когда заявка перейдет в «На подтверждении», оцените '
-                        'каждого исполнителя и нажмите «Принять выполненную работу».',
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
+                    if (_companyGuide == true)
+                      const GuideStep(
+                        picture: GuidePicture.documents,
+                        title: 'Проверить документы',
+                        instruction:
+                            'В разделе «Исполнители» нажмите «Проверка документов». '
+                            'Откройте нужную анкету и проверьте паспорт и статус '
+                            'самозанятости (НПД).',
+                      ),
+                    const GuideStep(
+                      picture: GuidePicture.completion,
+                      title: 'Принять работу',
+                      instruction:
+                          'В разделе «На подтверждении» откройте заявку. Поставьте '
+                          'оценку каждому исполнителю и нажмите '
+                          '«Принять выполненную работу».',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+              ],
               const DisplaySettings(),
               const SizedBox(height: 16),
               CompanyLogistCrmIdCard(crmId: _crmLogistId),

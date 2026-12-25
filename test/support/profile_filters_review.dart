@@ -19,6 +19,7 @@ const _longName = 'Александров-Воскресенский Конст�
 class _ProfileApi extends GpmApiService {
   _ProfileApi(this.role);
   bool admin = false;
+  bool external = false;
   final app.DevRole role;
 
   @override
@@ -46,7 +47,7 @@ class _ProfileApi extends GpmApiService {
     'address_apartment': '32',
     'cities': ['Москва', 'Химки'],
     'payout_method': 'card',
-    if (role == app.DevRole.logist) ...{
+    if (role == app.DevRole.logist && !external) ...{
       'is_gpm_company_logist': true,
       'crm_logist_id': admin ? 1 : 42,
       'is_gpm_admin': admin,
@@ -172,17 +173,24 @@ typedef ProfileCapture = Future<void> Function(WidgetTester, GlobalKey, String);
 void registerProfileReview(ProfileCapture capture) {
   _overviewCases();
   for (final (width, height, size) in [
+    (320.0, 710.0, 'narrow'),
     (360.0, 800.0, 'mobile'),
     (1280.0, 860.0, 'desktop'),
   ]) {
-    for (final role in app.DevRole.values) {
-      testWidgets('profiles and filters ${role.name} $size', (tester) async {
+    for (final (role, kind) in [
+      (app.DevRole.worker, 'worker'),
+      (app.DevRole.logist, 'company'),
+      (app.DevRole.logist, 'external'),
+      (app.DevRole.client, 'client'),
+    ]) {
+      if (size == 'narrow' && role == app.DevRole.client) continue;
+      testWidgets('profiles and filters $kind $size', (tester) async {
         tester.view.physicalSize = Size(width, height);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
-        final api = _ProfileApi(role);
+        final api = _ProfileApi(role)..external = kind == 'external';
         app.gpmApi = api;
         final scale = DisplayPreferences.instance;
         final saved = scale.scale;
@@ -211,7 +219,7 @@ void registerProfileReview(ProfileCapture capture) {
                 body: Column(
                   children: [
                     app.GpmHeader(
-                      menu: role == app.DevRole.logist
+                      menu: kind == 'company'
                           ? StatefulBuilder(
                               builder: (context, update) => LogistPushMenu(
                                 documents: documents,
@@ -262,6 +270,15 @@ void registerProfileReview(ProfileCapture capture) {
           await capture(tester, key, 'fields_${name}_$size');
         }
 
+        if (kind == 'external' || size == 'narrow') {
+          await tap(find.text('Профиль'));
+          if (size == 'narrow') {
+            scale.setScale(120);
+            await tester.pumpAndSettle();
+          }
+          await _reviewGuide(tester, kind, shot);
+          return;
+        }
         if (role == app.DevRole.worker) {
           expect(tester.getSize(find.byType(TabBar)).height, inInclusiveRange(40, 46));
           await shot('orders');
@@ -343,6 +360,11 @@ void registerProfileReview(ProfileCapture capture) {
         expect(find.text('Управление логистами'), findsNothing);
         expect(find.text('Кабинет логиста'), findsNothing);
         expect(find.text('Настройки отображения'), findsNothing);
+        if (role != app.DevRole.client) {
+          await _reviewGuide(tester, kind, shot);
+        } else {
+          expect(find.text('Как начать работу'), findsNothing);
+        }
         expect(find.text('Масштаб'), findsOneWidget);
         final minus = find.byTooltip('Уменьшить текст');
         final plus = find.byTooltip('Увеличить текст');
@@ -533,4 +555,71 @@ void _overviewCases() {
     expect(find.text('Не указан'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+}
+
+Future<void> _reviewGuide(
+  WidgetTester tester,
+  String kind,
+  Future<void> Function(String) shot,
+) async {
+  final header = find.text('Как начать работу');
+  final titles = [
+    if (kind == 'worker') ...[
+      'Заполнить профиль',
+      'Проверить документы',
+      'Найти заявку',
+      'Отметить смену',
+    ] else ...[
+      if (kind == 'company') 'Найти заявку из TS' else 'Опубликовать заказ',
+      'Собрать команду',
+      'Проверить табель',
+      if (kind == 'company') 'Проверить документы',
+      'Принять работу',
+    ],
+  ];
+  Future<void> tap(Finder control) async {
+    if (control.hitTestable().evaluate().isEmpty) {
+      await tester.ensureVisible(control);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(control);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  }
+
+  expect(header, findsOneWidget);
+  if (kind != 'worker') {
+    expect(find.text(titles.first), findsNothing);
+    await tap(header);
+  }
+  for (final (index, title) in titles.indexed) {
+    final last = index == titles.length - 1;
+    final next = find.text(last ? 'Готово' : 'Далее');
+    expect(find.text(title), findsOneWidget);
+    expect(find.textContaining('${index + 1} из ${titles.length}'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    if (kind == 'external') {
+      expect(find.textContaining('из TS'), findsNothing);
+      expect(find.text('Проверить документы'), findsNothing);
+      expect(find.text('Исполнители'), findsNothing);
+    } else if (kind == 'company') {
+      expect(find.text('Опубликовать заказ'), findsNothing);
+    }
+    await shot('steps_${kind}_${index + 1}');
+    if (index == 1) {
+      await tap(find.byTooltip('Предыдущий шаг'));
+      expect(find.text(titles.first), findsOneWidget);
+      await tap(find.text('Далее'));
+      await tap(header);
+      expect(find.text(title), findsNothing);
+      await tap(header);
+      expect(find.text(title), findsOneWidget);
+    }
+    await tap(next);
+  }
+  expect(find.text(titles.last), findsNothing);
+  await shot('steps_${kind}_closed');
+  await tap(header);
+  expect(find.text(titles.first), findsOneWidget);
+  if (kind != 'worker') await tap(header);
 }

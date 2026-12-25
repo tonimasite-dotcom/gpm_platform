@@ -41,30 +41,31 @@ void main() {
     expect(find.text('Как начать работу'), findsOneWidget);
     expect(find.text('Заполнить профиль'), findsOneWidget);
     expect(find.byType(ContextHelpButton), findsNWidgets(2));
-    await tester.tap(find.text('Заполнить профиль'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('города работы через запятую'), findsOneWidget);
-    await tester.tap(find.text('Понятно'));
-    await tester.pumpAndSettle();
+    Future<void> readNext() async {
+      final next = find.text('Далее');
+      await tester.ensureVisible(next);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(AlertDialog), findsNothing);
+    }
 
-    final docsTile = find.text('Проверить документы');
-    await tester.ensureVisible(docsTile);
-    await tester.tap(docsTile);
-    await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.textContaining('города работы через запятую'), findsOneWidget);
+    await readNext();
+    expect(find.text('Проверить документы'), findsOneWidget);
     expect(find.textContaining('основного разворота паспорта'), findsOneWidget);
     expect(find.textContaining('самозанятости (НПД)'), findsOneWidget);
-    await tester.tap(find.text('Понятно'));
-    await tester.pumpAndSettle();
-
-    final orderTile = find.text('Найти заявку');
-    await tester.ensureVisible(orderTile);
-    await tester.tap(orderTile);
-    await tester.pumpAndSettle();
+    await readNext();
+    expect(find.text('Найти заявку'), findsOneWidget);
     expect(find.textContaining('чат заявки'), findsOneWidget);
     expect(find.textContaining('Отклик на рассмотрении'), findsOneWidget);
-    await tester.tap(find.text('Понятно'));
+    await readNext();
+    expect(find.text('Отметить смену'), findsOneWidget);
+    expect(find.textContaining('Финансах'), findsOneWidget);
+    await tester.tap(find.text('Готово'));
     await tester.pumpAndSettle();
+    expect(find.text('Отметить смену'), findsNothing);
+    expect(find.text('Как начать работу'), findsOneWidget);
 
     final passportHelp = find.byWidgetPredicate(
       (widget) =>

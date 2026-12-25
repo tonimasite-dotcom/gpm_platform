@@ -24,16 +24,14 @@ void main() {
             child: QuickStartGuide(
               initiallyExpanded: true,
               actions: [
-                GuideAction(
-                  icon: Icons.work_outline,
+                GuideStep(
+                  picture: GuidePicture.orders,
                   title: 'Найти заявку',
-                  preview: 'Работа и отклики',
                   instruction: instruction,
                 ),
-                GuideAction(
-                  icon: Icons.schedule,
+                GuideStep(
+                  picture: GuidePicture.clock,
                   title: 'Отметить смену',
-                  preview: 'Приход, уход, оплата',
                   instruction: 'Проверьте время в табеле заявки.',
                 ),
               ],
@@ -46,21 +44,38 @@ void main() {
     final first = find.text('Найти заявку');
     final second = find.text('Отметить смену');
     expect(first, findsOneWidget);
-    expect(second, findsOneWidget);
-    expect(tester.getTopLeft(first).dx, tester.getTopLeft(second).dx);
-    await tester.ensureVisible(first);
-    await tester.tap(first);
-    await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(second, findsNothing);
     expect(find.text(instruction), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Понятно'));
-    await tester.pumpAndSettle();
     final header = find.text('Как начать работу');
-    await tester.ensureVisible(header);
-    await tester.tap(header);
-    await tester.pumpAndSettle();
+    final back = find.byTooltip('Предыдущий шаг');
+    expect(
+      tester.widget<FilledButton>(find.descendant(
+        of: back,
+        matching: find.byType(FilledButton),
+      )).onPressed,
+      isNull,
+    );
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    await tap(find.text('Далее'));
     expect(first, findsNothing);
-    expect(tester.takeException(), isNull);
+    expect(second, findsOneWidget);
+    await tap(header);
+    expect(second, findsNothing);
+    await tap(header);
+    expect(second, findsOneWidget);
+    await tap(back);
+    expect(first, findsOneWidget);
+    await tap(find.text('Далее'));
+    await tap(find.text('Готово'));
+    expect(second, findsNothing);
+    await tap(header);
+    expect(first, findsOneWidget);
   });
 }
