@@ -457,6 +457,42 @@ class ActiveApiTests(unittest.TestCase):
             api.worker_can_discover_order(order, {"cities": ["Тула"]})
         )
 
+    def test_bare_city_in_import_and_published_order_without_city(self) -> None:
+        worker = {"sub": "worker-1", "role": "worker"}
+        for address, city in (
+            ("Москва, Тестовая улица, 7", "Москва"),
+            ("  САНКТ-ПЕТЕРБУРГ , Тестовая улица, 1", "Санкт-Петербург"),
+        ):
+            with self.subTest(city=city):
+                payload = sample_payload()
+                payload["order_data"]["info"]["address"] = address
+                order = api.normalize_external_order(payload)
+                self.assertEqual(order["city"], city)
+                order.update(status="PROCESSED", city="")
+                before = json.dumps(order, sort_keys=True)
+                visible = api.orders_for_user([order], worker, profile={"cities": [city]})
+                self.assertEqual([o["id"] for o in visible], [order["id"]])
+                self.assertIsNone(visible[0]["worker_application_status"])
+                self.assertEqual(json.dumps(order, sort_keys=True), before)
+                self.assertFalse(api.orders_for_user([order], worker, profile={"cities": ["Тула"]}))
+
+    def test_address_fallback_keeps_explicit_city_and_other_discovery_checks(self) -> None:
+        order = {"status": "PROCESSED", "address": "Москва, Тестовый проспект, 7"}
+        worker = {"cities": ["Москва"]}
+        self.assertTrue(api.worker_can_discover_order(order, worker))
+        self.assertTrue(api.worker_can_discover_order({**order, "city": "  "}, worker))
+        for change in (
+            {"city": "Тула"}, {"status": "NEW"}, {"status": "JUNK"},
+            {"moderation_parent_id": "parent"}, {"national": "yes"},
+            {"address": "Москва"}, {"address": "Москва, "},
+            {"address": "Московская область, Химки, 7"},
+            {"address": "Московская улица, 7"}, {"address": "проспект Москва, 7"},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(api.worker_can_discover_order({**order, **change}, worker))
+        self.assertEqual(api.city_from_address("Тестовая улица, дом 1"), "")
+        self.assertEqual(api.city_from_address("г. Тула, Тестовая улица, 7"), "Тула")
+
     def test_worker_discovery_respects_order_citizenship(self) -> None:
         russian_payload = sample_payload()
         russian_payload["city"] = "Москва"

@@ -3575,19 +3575,26 @@ def normalized_city_identity(value: Any) -> str:
     return city.strip(" .,\t\r\n")
 
 
+# In these two service areas the address picker can omit the city prefix.
+# A free-form first component can also be a street, station or region.
+_BARE_ADDRESS_CITIES = {"москва": "Москва", "санкт-петербург": "Санкт-Петербург"}
+
+
 def city_from_address(value: Any) -> str:
-    first_part = str(value or "").split(",", 1)[0].strip()
+    first_part, _, remainder = str(value or "").partition(",")
+    first_part = first_part.strip()
     normalized_first_part = first_part.casefold().replace("ё", "е")
     for prefix in ("город ", "г. ", "г "):
         if normalized_first_part.startswith(prefix):
             return first_part[len(prefix) :].strip(" .\t\r\n")
+    if remainder.strip():
+        return _BARE_ADDRESS_CITIES.get(normalized_first_part, "")
     return ""
 
 
 def order_city_identity(order: dict[str, Any]) -> str:
-    return normalized_city_identity(
-        order.get("city") or city_from_address(order.get("address"))
-    )
+    city = str(order.get("city") or "").strip()
+    return normalized_city_identity(city or city_from_address(order.get("address")))
 
 
 def worker_profile_cities(profile: dict[str, Any] | None) -> set[str]:
