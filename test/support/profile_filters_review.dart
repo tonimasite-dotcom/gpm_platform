@@ -134,7 +134,12 @@ void registerProfileReview(ProfileCapture capture) {
               locale: const Locale('ru', 'RU'),
               supportedLocales: const [Locale('ru', 'RU')],
               localizationsDelegates: GlobalMaterialLocalizations.delegates,
-              theme: buildGpmTheme(),
+              theme: buildGpmTheme().copyWith(
+                platform: size == 'desktop' ? TargetPlatform.windows : TargetPlatform.android,
+                visualDensity: size == 'desktop'
+                    ? VisualDensity.compact
+                    : VisualDensity.standard,
+              ),
               home: Scaffold(
                 body: Column(
                   children: [
@@ -246,12 +251,22 @@ void registerProfileReview(ProfileCapture capture) {
           await tester.pumpAndSettle();
         }
         final name = find.widgetWithText(TextField, 'ФИО').first;
-        expect(tester.getSize(name).height, inInclusiveRange(48, 52));
-        expect(tester.getSize(find.widgetWithText(TextField, 'Телефон').first).height,
-            inInclusiveRange(48, 52));
+        final phone = find.widgetWithText(TextField, 'Телефон').first;
+        final rowHeight = tester.getSize(name).height;
+        expect(rowHeight, inInclusiveRange(size == 'desktop' ? 40 : 48, 52));
+        expect(tester.getSize(phone).height, closeTo(rowHeight, 1));
         if (role == app.DevRole.logist) {
-          expect(tester.getSize(find.byType(DropdownButtonFormField<String>)).height,
-              inInclusiveRange(48, 52));
+          final department = find.byType(DropdownButtonFormField<String>);
+          expect(tester.getSize(department).height, closeTo(rowHeight, 1));
+          final boxes = find.descendant(
+            of: find.byType(Form),
+            matching: find.byType(InputDecorator),
+          );
+          // Compare the painted editors as well as their padded tap targets.
+          final heights = boxes.evaluate().map((el) => el.size!.height);
+          for (final height in heights) {
+            expect(height, closeTo(heights.first, 2));
+          }
         }
         await shot(role.name);
         if (role == app.DevRole.client) {
