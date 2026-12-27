@@ -1,0 +1,228 @@
+name: Check TS 004 worker refusal
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/test-ts-004-decline.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'tonimasite-dotcom/gpm_platform' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'tonimasite-dotcom' &&
+      github.event.before == 'be59e328c8ee09aadc9c5dc3ac3d86181964cc50'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 8
+    steps:
+      - name: Confirm approved GPM backup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51928491974" | python3 -c '
+          import datetime, json, sys
+          run = json.load(sys.stdin)
+          assert run["name"] == "Backup production" and run["conclusion"] == "success"
+          assert run["head_branch"] == "main" and run["path"] == ".github/workflows/backup-production.yml"
+          assert run["run_attempt"] == 2
+          elapsed = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(run["updated_at"].replace("Z","+00:00"))
+          assert datetime.timedelta() <= elapsed <= datetime.timedelta(hours=6)
+          '
+      - name: Validate report recipient
+        env:
+          REPORT_KEY: ${{ 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAi/RcZSKGP8oaA894vJA988lBvwPDpSk5ij9JP4mqIfRIHcdLkEGitA9tkRgcqANL/qf1SdYuvZWHcnE4ofDXfciFRjDLEKR9cpf5yVIZHTdQc/2F6ukANT6zNjq91BU+1lE85+Bo0S8pf8nwxuhCWiNDCRRpAinvhYE+d7OMPa+zxg5RpgWHYf3IBiTfycnF/bF4ODGksVRJDv9RdxA6IHMDn3JNXU0BlYy0DEkk1fQ/2XmNIcFvL2QHLolIQ/bD1EYEi5oaYj9MkKsg2uNdwsLua7N57yCVNU2w11WlZsuLr3BU5kbviM4wPkIf8mHwEOXFMbcEDBILsLqLIoKffudA6O9UVWTvhvPbNTaRtHbUrY6D7QWGFnh8v8zi0Og7JW+gFTulRVzNZoOeDRawkZ49L/REAxlP+UyEKWO2ciozyIZ6Z/f8pjEa8KDXy7nyTa+8ME4EFm6cDBNF/CvRLSwCj1Va464lkaj+29FCtdT4cpelyzdV5cGDT9vOXulrAgMBAAE=' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "${#REPORT_KEY}" -eq 564
+          [[ "$REPORT_KEY" =~ ^[A-Za-z0-9+/]+=$ ]]
+          printf '%s' "$REPORT_KEY" | base64 -d | openssl pkey -pubin -inform DER -out "$RUNNER_TEMP/report.pub"
+          openssl pkey -pubin -in "$RUNNER_TEMP/report.pub" -pubcheck -noout
+          test "$(printf 'probe' | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/report.pub" \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 | wc -c)" -eq 384
+      - name: Check moderation, application and worker response on TS 004
+        shell: bash
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/gpm-check.key"
+          hosts="$RUNNER_TEMP/gpm-check.hosts"
+          trap 'rm -f -- "$key" "$hosts" "$RUNNER_TEMP/report.pub"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh_opts=(-i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+                    -o UserKnownHostsFile="$hosts" -o UpdateHostKeys=no -o ConnectTimeout=10)
+          result=$(ssh "${ssh_opts[@]}" root@46.149.71.147 'bash -se' 2>/dev/null <<'BACK'
+          set -euo pipefail
+          test "$(echo "$SSH_CONNECTION" | cut -d " " -f3)" = 46.149.71.147
+          cd /opt/gpm/gpm_platform
+          test "$(pwd -P)" = /opt/gpm/gpm_platform
+          test "$(git remote get-url origin)" = https://github.com/tonimasite-dotcom/gpm_platform.git
+          systemctl is-active --quiet gpm-app-api.service
+          set -a
+          . /root/gpm-app-env
+          set +a
+          .venv/bin/python -B - <<'PY'
+          from pathlib import Path
+          import json
+          import os
+          import subprocess
+          
+          root = Path('/opt/gpm/gpm_platform')
+          assert Path.cwd() == root and root.resolve() == root
+          assert os.environ['SSH_CONNECTION'].split()[2] == '46.149.71.147'
+          assert subprocess.check_output(['git', 'remote', 'get-url', 'origin'], text=True).strip() == 'https://github.com/tonimasite-dotcom/gpm_platform.git'
+          assert os.environ['GPM_APP_ENV'] == 'production'
+          from app import app_orders_api as api
+          
+          assert api.is_production_environment() and api.is_postgres_enabled()
+          assert api.ACCOUNTS_TABLE_NAME == 'gpm_app_accounts'
+          assert api.PROFILES_TABLE_NAME == 'gpm_app_profiles'
+          from app import crm_approved_workers_pilot as feed
+          from app import crm_logist_ids, logist_admin, crew_storage
+          from app.phone_numbers import normalize_russian_phone
+          
+          from app import assignment_confirmation
+          import re, time
+          from collections import Counter
+
+          number = '004/26'
+          marker = 'Тест TS и GPM. Проверка выхода 004/26.'
+          assert api.CRM_SYNC_INSTANCE == 'https://ts.workstaffcrm.ru'
+          assert crew_storage.enabled() and str(api.get_setting(feed.LIVE_FLAG, 'false')).lower() == 'true'
+          with api.db_connection() as connection:
+              connection.set_session(readonly=True, autocommit=False, isolation_level='REPEATABLE READ')
+              with connection.cursor() as cursor:
+                  cursor.execute("SET LOCAL statement_timeout = '10s'")
+                  cursor.execute('SHOW transaction_read_only')
+                  assert cursor.fetchone()[0] == 'on'
+                  owner = crm_logist_ids.resolve(connection, 1)
+                  assert owner['crm_logist_id'] == 1 and logist_admin.is_admin(1)
+                  cursor.execute("SELECT username, role, is_active FROM gpm_app_accounts WHERE account_id=%s", (owner['account_id'],))
+                  username, role, active = cursor.fetchone()
+                  assert role == 'logist' and active
+                  logist = {'sub':owner['account_id'], 'username':username, 'role':role}
+                  policy = logist_admin._read_policy(connection, owner['account_id'])
+                  assert policy['can_publish_orders'] and policy['can_approve_workers']
+                  order = api.read_order_in_connection(connection, number)
+                  assert order and order['id'] == number and order['external_order_id'] == number
+                  assert order['source_instance'] == api.CRM_SYNC_INSTANCE and order['source_system'] == 'workstaff'
+                  assert order['logist_account_id'] == owner['account_id'] and not order.get('moderation_parent_id')
+                  assert int(order['workers_count']) == 1 and int(order['hours']) == 4 and int(order['price_per_hour']) == 650
+                  assert order['description'] == marker and str(order['scheduled_at']).startswith('2026-12-30')
+                  assert not order.get('client_phone') and not order.get('client_email')
+                  assert not api.attendance_already_started(connection, order)
+                  cursor.execute("""
+                      SELECT a.account_id, a.username, a.is_active, p.data->>'phone', p.data->'cities', p.data->>'city',
+                             p.data->'nationality', l.crm_worker_id
+                      FROM gpm_app_accounts a
+                      LEFT JOIN gpm_app_profiles p ON a.account_id=p.account_id
+                      LEFT JOIN gpm_app_crm_worker_links l
+                          ON l.worker_account_id=a.account_id AND l.source_instance=%s
+                      WHERE a.role='worker'
+                      ORDER BY a.created_at, a.account_id
+                  """, (api.CRM_SYNC_INSTANCE,))
+                  rows = cursor.fetchall()
+                  assert len(rows) == 9
+                  candidates, numbers = {}, []
+                  for index, (worker_id, name, active, phone, cities, city, nationality, link) in enumerate(rows,1):
+                      try:
+                          normalized = normalize_russian_phone(phone)
+                      except ValueError:
+                          continue
+                      numbers.append(normalized)
+                      profile = {'city':city,'cities':cities,'nationality':nationality,'nationality_recorded':nationality is not None}
+                      if not active or feed._verification_statuses(connection, str(worker_id)).get('identity', {}).get('status') != 'verified':
+                          continue
+                      candidates[index] = ({'sub':str(worker_id),'username':name,'role':'worker'},normalized,profile,str(link or ''))
+                  candidates = {key:value for key,value in candidates.items() if numbers.count(value[1]) == 1}
+                  assert 2 in candidates and candidates[2][3] == '8'
+                  assert order['status'] == 'NEW' and order['city'] == 'Москва'
+                  assert not order.get('assigned_worker_ids') and not order.get('applications')
+                  assert not order.get('publication_review_hold') and not order.get('pending_moderation_id')
+                  worker, _, _, card = candidates[2]
+                  assert api.worker_can_discover_order({**order,'status':'PROCESSED'},candidates[2][2])
+                  choices = []
+                  for index, (_, phone, profile, link) in candidates.items():
+                      if index not in (5,6,7,8) or link:
+                          continue
+                      for city in sorted(api.worker_profile_cities(profile)):
+                          if re.fullmatch(r'[а-яa-z .-]{2,36}',city) and city != 'москва':
+                              if api.worker_can_discover_order({**order,'status':'PROCESSED','city':city},profile):
+                                  choices.append((index,city,phone))
+                  assert choices
+                  index,city,phone = choices[0]
+                  candidate = {'city':city, 'workers':[{'index':index, 'number':phone,'linked':False}]}
+              connection.rollback()
+
+          published = api.patch_order_atomically(number, {'status':'PROCESSED'}, actor=logist, integration=False)
+          assert published['status'] == 'PROCESSED' and published['logist_account_id'] == logist['sub']
+          profile = api.get_account_profile(worker)
+          assert api.worker_can_discover_order(published,profile)
+          assert api.orders_for_user([published],worker,profile=profile)[0]['id'] == number
+          application = api.apply_to_order_atomically(number, worker, terms_revision=api.order_changes.revision(published))
+          assert application['status'] == 'PENDING' and application['worker_id'] == worker['sub']
+          assert api.order_for_user(api.get_order(number),worker)['worker_application_status'] == 'PENDING'
+          api.decide_order_application_atomically(number, application['id'], 'APPROVED', logist)
+          current = api.get_order(number)
+          assert current['assigned_worker_ids'] == [worker['sub']]
+          decision = assignment_confirmation.application_for(current,worker['sub'])
+          assert decision['status'] == 'APPROVED' and decision['assignment_confirmation']['status'] == 'PENDING'
+          revision = decision['assignment_confirmation']['revision']
+          assert api.order_for_user(current,worker)['worker_assignment_confirmation']['revision'] == revision
+          assert api.order_for_user(current,worker)['is_assigned_to_worker']
+          assert current['status'] == 'IN_PROCESS'
+          deadline = time.monotonic() + 150
+          while time.monotonic() < deadline:
+              current = api.get_order(number)
+              assert current['assigned_worker_ids'] == [worker['sub']]
+              assert assignment_confirmation.pending(current,worker['sub'])['revision'] == revision
+              if current.get('crew_crm_leader_id') == card and current.get('crew_leader_account_id') == worker['sub']:
+                  break
+              time.sleep(3)
+          else:
+              raise RuntimeError('TS leader not observed')
+          assert current.get('attendance_policy') == 'crew_geo_v1'
+          time.sleep(6)
+          before = api.get_order(number)
+          assert before['assigned_worker_ids'] == [worker['sub']]
+          assert assignment_confirmation.pending(before,worker['sub'])['revision'] == revision
+          api.decide_worker_assignment_atomically(number, worker, revision, False)
+          after = api.get_order(number)
+          reply = assignment_confirmation.application_for(after,worker['sub'])
+          assert reply['status'] == 'REJECTED' and reply['decision_reason'] == 'assignment_declined'
+          assert reply['assignment_confirmation']['status'] == 'DECLINED' and reply['decided_by'] == worker['sub']
+          assert after['status'] == 'PROCESSED' and not after.get('assigned_worker_ids')
+          assert not after.get('crew_leader_account_id')
+          assert not api.order_for_user(after, worker)['is_assigned_to_worker']
+          print(json.dumps(candidate, ensure_ascii=False, separators=(',',':')))
+          PY
+          BACK
+          )
+          printf '%s' "$result" | python3 -c '
+          import json, sys, re
+          data = json.load(sys.stdin)
+          assert set(data) == {"city", "workers"}
+          assert len(data["workers"]) == 1
+          assert re.fullmatch(r"\+7[0-9]{10}",data["workers"][0]["number"])
+          print(json.dumps(data, ensure_ascii=False, separators=(",",":")))
+          ' 2>/dev/null | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/report.pub" \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 \
+            | openssl base64 -A | sed 's/^/GPM_REPORT=/'
+          echo
+          echo 'TS 004: moderation, application, approval and refusal checked'
