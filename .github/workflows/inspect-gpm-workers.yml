@@ -26,7 +26,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.actor == 'tonimasite-dotcom' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event_name == 'push' && github.event.before == 'b9a5ed3bd43c59526e4426dbd0e2759d90f7f224'))
+       (github.event_name == 'push' && github.event.before == 'e235f931adc9254781537b044df2c232c3eac81f'))
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 5
@@ -38,9 +38,12 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          [[ "$REPORT_KEY" =~ ^[A-Za-z0-9+/]{564}$ ]]
+          test "${#REPORT_KEY}" -eq 564
+          [[ "$REPORT_KEY" =~ ^[A-Za-z0-9+/]+=$ ]]
           printf '%s' "$REPORT_KEY" | base64 -d | openssl pkey -pubin -inform DER -out "$RUNNER_TEMP/report.pub"
-          openssl rsa -pubin -in "$RUNNER_TEMP/report.pub" -noout -text | grep -Fxq 'Public-Key: (3072 bit)'
+          openssl pkey -pubin -in "$RUNNER_TEMP/report.pub" -pubcheck -noout
+          test "$(printf 'probe' | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/report.pub" \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 | wc -c)" -eq 384
       - name: Verify GPM servers and count worker accounts
         shell: bash
         env:
