@@ -19,7 +19,7 @@ jobs:
       github.repository == 'tonimasite-dotcom/gpm_platform' &&
       github.ref == 'refs/heads/main' &&
       github.actor == 'tonimasite-dotcom' &&
-      github.event.before == '45af868ed245a3c7a6691141516673041d67b742'
+      github.event.before == 'ed6add7e8480ef3fb135e76ab31ba7b1b175d3c1'
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 14
@@ -125,14 +125,15 @@ jobs:
                   def selected(prefix, scheduled):
                       cursor.execute(f"""SELECT order_id FROM {api.TABLE_NAME}
                           WHERE data->>'source_instance'=%s AND data->>'logist_account_id'=%s
-                          AND data->>'description' LIKE %s AND data->>'scheduled_at'=%s""",
-                          (api.CRM_SYNC_INSTANCE,logist['sub'],prefix+'%',scheduled))
+                          AND data->>'description' LIKE %s""",
+                          (api.CRM_SYNC_INSTANCE,logist['sub'],prefix+'%'))
                       matches=cursor.fetchall()
                       assert len(matches)==1
                       key=matches[0][0]
                       assert re.fullmatch(r'[0-9]{3,9}/[0-9]{2}',key)
                       test=api.read_order_in_connection(connection,key)
                       assert test['description']==prefix+key+'.'
+                      assert api.parse_db_datetime(test['scheduled_at'])==api.parse_db_datetime(scheduled)
                       assert test['source_system']=='workstaff' and test['source_instance']==api.CRM_SYNC_INSTANCE
                       assert test['logist_account_id']==logist['sub'] and test['id']==key
                       return test
