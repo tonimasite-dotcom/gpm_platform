@@ -1,0 +1,176 @@
+name: Inspect GPM TS pairs read-only
+
+on:
+  workflow_dispatch:
+    inputs:
+      report_key:
+        description: RSA 3072 public key (base64 DER SubjectPublicKeyInfo)
+        required: true
+        type: string
+  # The initial verification is limited to the approved merge from this exact base.
+  push:
+    branches: [main]
+    paths: [.github/workflows/inspect-gpm-ts-pairs.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'tonimasite-dotcom/gpm_platform' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'tonimasite-dotcom' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.event.before == 'd0903b249203b53a3e934d1cdd7191fd3d320d2f'))
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 5
+    steps:
+      - name: Validate report recipient
+        env:
+          REPORT_KEY: ${{ inputs.report_key || 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAi/RcZSKGP8oaA894vJA988lBvwPDpSk5ij9JP4mqIfRIHcdLkEGitA9tkRgcqANL/qf1SdYuvZWHcnE4ofDXfciFRjDLEKR9cpf5yVIZHTdQc/2F6ukANT6zNjq91BU+1lE85+Bo0S8pf8nwxuhCWiNDCRRpAinvhYE+d7OMPa+zxg5RpgWHYf3IBiTfycnF/bF4ODGksVRJDv9RdxA6IHMDn3JNXU0BlYy0DEkk1fQ/2XmNIcFvL2QHLolIQ/bD1EYEi5oaYj9MkKsg2uNdwsLua7N57yCVNU2w11WlZsuLr3BU5kbviM4wPkIf8mHwEOXFMbcEDBILsLqLIoKffudA6O9UVWTvhvPbNTaRtHbUrY6D7QWGFnh8v8zi0Og7JW+gFTulRVzNZoOeDRawkZ49L/REAxlP+UyEKWO2ciozyIZ6Z/f8pjEa8KDXy7nyTa+8ME4EFm6cDBNF/CvRLSwCj1Va464lkaj+29FCtdT4cpelyzdV5cGDT9vOXulrAgMBAAE=' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "${#REPORT_KEY}" -eq 564
+          [[ "$REPORT_KEY" =~ ^[A-Za-z0-9+/]+=$ ]]
+          printf '%s' "$REPORT_KEY" | base64 -d | openssl pkey -pubin -inform DER -out "$RUNNER_TEMP/report.pub"
+          openssl pkey -pubin -in "$RUNNER_TEMP/report.pub" -pubcheck -noout
+          test "$(printf 'probe' | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/report.pub" \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 | wc -c)" -eq 384
+      - name: Check GPM identities for TS without exporting profiles
+        shell: bash
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/gpm-check.key"
+          hosts="$RUNNER_TEMP/gpm-check.hosts"
+          trap 'rm -f -- "$key" "$hosts" "$RUNNER_TEMP/report.pub"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh_opts=(-i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+                    -o UserKnownHostsFile="$hosts" -o UpdateHostKeys=no -o ConnectTimeout=10)
+          ssh "${ssh_opts[@]}" root@186.246.10.163 'bash -se' <<'FRONT'
+          set -euo pipefail
+          test "$(echo "$SSH_CONNECTION" | cut -d " " -f3)" = 186.246.10.163
+          test -s /var/www/gpm-app/main.dart.js
+          grep -Fxq 'GPM_APP_API_URL=https://app-api.gpmbot.ru' /var/www/gpm-app/assets/.env
+          FRONT
+          echo 'GPM frontend verified'
+          report=$(ssh "${ssh_opts[@]}" root@46.149.71.147 'bash -se' 2>/dev/null <<'BACK'
+          set -euo pipefail
+          test "$(echo "$SSH_CONNECTION" | cut -d " " -f3)" = 46.149.71.147
+          cd /opt/gpm/gpm_platform
+          test "$(pwd -P)" = /opt/gpm/gpm_platform
+          test "$(git remote get-url origin)" = https://github.com/tonimasite-dotcom/gpm_platform.git
+          systemctl is-active --quiet gpm-app-api.service
+          set -a
+          . /root/gpm-app-env
+          set +a
+          .venv/bin/python -B - <<'PY'
+          from pathlib import Path
+          import json
+          import os
+          import subprocess
+          
+          root = Path('/opt/gpm/gpm_platform')
+          assert Path.cwd() == root and root.resolve() == root
+          assert os.environ['SSH_CONNECTION'].split()[2] == '46.149.71.147'
+          assert subprocess.check_output(['git', 'remote', 'get-url', 'origin'], text=True).strip() == 'https://github.com/tonimasite-dotcom/gpm_platform.git'
+          assert os.environ['GPM_APP_ENV'] == 'production'
+          from app import app_orders_api as api
+          
+          assert api.is_production_environment() and api.is_postgres_enabled()
+          assert api.ACCOUNTS_TABLE_NAME == 'gpm_app_accounts'
+          assert api.PROFILES_TABLE_NAME == 'gpm_app_profiles'
+          from app import crm_approved_workers_pilot as feed
+          from app import crew_storage, crm_logist_ids
+          from app.phone_numbers import normalize_russian_phone
+          import hmac
+          import secrets
+          
+          salt = secrets.token_bytes(32)
+          report = {
+              'version': 1, 'salt': salt.hex(), 'workers': [],
+              'app_sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+              'sync': str(api.get_setting(feed.LIVE_FLAG, 'false')).lower() == 'true',
+              'crew': bool(crew_storage.enabled()),
+          }
+          order = {'status': 'PROCESSED', 'city': 'Москва', 'national': 'any'}
+          with api.db_connection() as connection:
+              connection.set_session(readonly=True, autocommit=False, isolation_level='REPEATABLE READ')
+              with connection.cursor() as cursor:
+                  cursor.execute("SET LOCAL statement_timeout = '10s'")
+                  cursor.execute('SHOW transaction_read_only')
+                  assert cursor.fetchone()[0] == 'on'
+                  cursor.execute("""
+                      SELECT a.is_active, lower(a.username) = %s,
+                             lower(p.data->>'email') = %s, m.enabled
+                      FROM gpm_app_company_logists m
+                      JOIN gpm_app_accounts a ON m.account_id=a.account_id
+                      LEFT JOIN gpm_app_profiles p ON a.account_id=p.account_id
+                      WHERE m.crm_id=1 AND a.role='logist'
+                  """, ('mitrofanov@gpm-workers.ru', 'mitrofanov@gpm-workers.ru'))
+                  actor = cursor.fetchone()
+                  report['logist'] = [bool(x) for x in actor] if actor else []
+                  cursor.execute("""
+                      SELECT a.account_id, a.is_active, p.data->>'phone', p.data->'cities',
+                             p.data->'nationality', l.crm_worker_id
+                      FROM gpm_app_accounts a
+                      LEFT JOIN gpm_app_profiles p ON a.account_id=p.account_id
+                      LEFT JOIN gpm_app_crm_worker_links l
+                          ON l.worker_account_id=a.account_id AND l.source_instance=%s
+                      WHERE a.role='worker'
+                      ORDER BY a.created_at, a.account_id
+                  """, (api.CRM_SYNC_INSTANCE,))
+                  rows = cursor.fetchall()
+                  assert len(rows) == 9
+                  for worker_id, active, phone, cities, nationality, link in rows:
+                      try:
+                          number = normalize_russian_phone(phone)
+                      except ValueError:
+                          number = ''
+                      digest = hmac.digest(salt, number.encode(), 'sha256').hex() if number else ''
+                      verification = feed._verification_statuses(connection, str(worker_id))
+                      verified = verification.get('identity', {}).get('status') == 'verified'
+                      profile = {'cities': cities or [], 'nationality': nationality, 'nationality_recorded': nationality is not None}
+                      report['workers'].append({
+                          'fingerprint': digest, 'active': bool(active), 'verified': verified,
+                          'moscow': api.worker_can_discover_order(order, profile),
+                          'card': str(link) if link else '',
+                          'ref': hmac.digest(salt, str(worker_id).encode(), 'sha256').hex(),
+                      })
+                  cursor.execute("SELECT COUNT(*) FROM gpm_app_orders WHERE order_id IN ('001/26','002/26','003/26')")
+                  report['conflicts'] = cursor.fetchone()[0]
+                  cursor.execute("SELECT COUNT(*) FROM gpm_app_orders WHERE data->>'source_instance'=%s", (api.CRM_SYNC_INSTANCE,))
+                  report['ts_history'] = cursor.fetchone()[0]
+              connection.rollback()
+          print(json.dumps(report, separators=(',', ':')))
+          PY
+          BACK
+          )
+          echo 'GPM API and read-only identity check passed'
+          printf '%s' "$report" | python3 -c '
+          import base64, json, os, subprocess, sys
+          data = json.load(sys.stdin)
+          assert data["version"] == 1 and len(data["workers"]) == 9
+          assert all(set(w) == {"fingerprint", "active", "verified", "moscow", "card", "ref"} for w in data["workers"])
+          raw = json.dumps(data, separators=(",", ":")).encode()
+          assert len(raw) < 4096
+          for i in range(0, len(raw), 300):
+              result = subprocess.run(
+                  ["openssl", "pkeyutl", "-encrypt", "-pubin", "-inkey", os.environ["RUNNER_TEMP"] + "/report.pub",
+                   "-pkeyopt", "rsa_padding_mode:oaep", "-pkeyopt", "rsa_oaep_md:sha256", "-pkeyopt", "rsa_mgf1_md:sha256"],
+                  input=raw[i:i+300], capture_output=True, check=True)
+              print("GPM_PAIR_%02d=" % (i // 300) + base64.b64encode(result.stdout).decode("ascii"))
+          ' 2>/dev/null
