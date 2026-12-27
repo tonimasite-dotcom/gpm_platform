@@ -19,7 +19,7 @@ jobs:
       github.repository == 'tonimasite-dotcom/gpm_platform' &&
       github.ref == 'refs/heads/main' &&
       github.actor == 'tonimasite-dotcom' &&
-      github.event.before == '260b0f2c14246c161af1948bfb42556bb6ae8f58'
+      github.event.before == 'b83bb5bdeb07af28f44e4d5299472ec1b7ce0a0d'
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 14
@@ -172,7 +172,7 @@ jobs:
                       numbers.append(normalized)
                       profile = {'city':city,'cities':cities,'nationality':nationality,'nationality_recorded':nationality is not None}
                       if active:
-                          active_profiles.append(profile)
+                          active_profiles.append((profile, str(link or ''), normalized))
                       if not active or feed._verification_statuses(connection, str(worker_id)).get('identity', {}).get('status') != 'verified':
                           continue
                       candidates[index] = ({'sub':str(worker_id),'username':name,'role':'worker'},normalized,profile,str(link or ''))
@@ -212,9 +212,14 @@ jobs:
           assert order['status']=='NEW' and not order.get('assigned_worker_ids') and not order.get('applications')
           assert not transactions(short) and not transactions(long)
           source={**order,'status':'PROCESSED'}
-          all_available=sum(api.worker_can_discover_order(source,profile) for profile in active_profiles)
+          eligible_profiles=[(profile,link,phone) for profile,link,phone in active_profiles if api.worker_can_discover_order(source,profile)]
+          all_available=len(eligible_profiles)
+          assert all_available==2
+          linked=sum(link.isdigit() for profile,link,phone in eligible_profiles)
+          unique=sum(numbers.count(phone)==1 for profile,link,phone in eligible_profiles)
+          assert all(link.isdigit() for link in links.values())
           same_city=api.order_city_identity(source) in api.worker_profile_cities(api.get_account_profile(long))
-          print('TS_CREW_SCOPE', int(eligible(short)), int(eligible(long)), int(same_city), all_available)
+          print('TS_CREW_SCOPE', int(eligible(short)), int(eligible(long)), linked, unique)
           PY
           BACK
           ) || rc=$?
