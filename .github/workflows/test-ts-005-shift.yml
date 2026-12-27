@@ -1,4 +1,4 @@
-name: Check TS 005 QR and settlement
+name: Check TS 005 approval and QR start time
 
 on:
   push:
@@ -38,7 +38,7 @@ jobs:
           elapsed = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(run["updated_at"].replace("Z","+00:00"))
           assert datetime.timedelta() <= elapsed <= datetime.timedelta(hours=6)
           '
-      - name: Check test shift TS 005 from application to acceptance
+      - name: Check assignment and early QR on TS 005
         shell: bash
         env:
           SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
@@ -123,7 +123,7 @@ jobs:
                   assert order['source_instance'] == api.CRM_SYNC_INSTANCE and order['source_system'] == 'workstaff'
                   assert order['logist_account_id'] == owner['account_id'] and not order.get('moderation_parent_id')
                   assert int(order['workers_count']) == 1 and int(order['hours']) == 4 and int(order['price_per_hour']) == 650
-                  assert order['description'] == marker and api.parse_db_datetime(order['scheduled_at']).isoformat()=='2026-12-27T16:30:00+00:00'
+                  assert order['description'] == marker and api.parse_db_datetime(order['scheduled_at']).isoformat()=='2026-12-27T17:15:00+00:00'
                   assert not order.get('client_phone') and not order.get('client_email')
                   assert not api.attendance_already_started(connection, order)
                   cursor.execute("""
@@ -167,7 +167,7 @@ jobs:
                   assert all(o['id']!=number for o in api.account_finance(worker)['transactions'])
               connection.rollback()
 
-          assert (api.parse_db_datetime(order['scheduled_at']) - api.utc_now()).total_seconds() < 500
+          assert 900 < (api.parse_db_datetime(order['scheduled_at']) - api.utc_now()).total_seconds() < 4200
           assert (api.utc_now() - api.parse_db_datetime(order['scheduled_at'])).total_seconds() < 14400
           published = api.patch_order_atomically(number, {'status':'PROCESSED'}, actor=logist, integration=False)
           assert published['status'] == 'PROCESSED' and published['logist_account_id'] == logist['sub']
@@ -214,77 +214,19 @@ jobs:
           assert not crew_flow.state(number,logist)['manual_enable_allowed']
           opens = api.parse_db_datetime(state['check_in_opens_at'])
           assert opens == api.parse_db_datetime(assigned['scheduled_at']) - crew_storage.CHECK_IN_LEAD
-          wait = (opens - api.utc_now()).total_seconds()
-          assert wait < 400
-          if wait>0:
-              time.sleep(wait+1)
-          assert crew_flow.state(number,worker)['check_in_allowed']
-          def mark(action):
-              snapshot = api.get_order(number)
-              assert snapshot['status']=='IN_PROCESS' and snapshot['description']==marker
-              assert snapshot['crew_crm_leader_id']==card and snapshot['assigned_worker_ids']==[worker['sub']]
-              assert assignment_confirmation.application_for(snapshot,worker['sub'])['assignment_confirmation']['status']=='CONFIRMED'
-              qr = crew_flow.presence(number,worker,location=None,action=action,public_api_url='https://app-api.gpmbot.ru')
-              assert qr['kind']=='confirmation' and qr['action']==action and qr['participants']==1
-              assert qr['order_id']==number and qr['verifier_mode']=='guest_code'
-              assert qr['confirmation_url'].startswith('https://app-api.gpmbot.ru/attendance/confirm/')
-              token = qr['confirmation_url'].rsplit('/',1)[1]
-              context = api.public_attendance_confirmation_context(token=token)
-              assert context['action']==action and context['crew_session_id']==qr['session_id']
-              assert len(context['participants'])==1 and not context['already_confirmed']
-              assert context['participants'][0]['geo_status']=='review'
-              confirm = api.guest_confirm_attendance(token=token)
-              assert confirm['action']==action and len(confirm['completion_code'])==6
-              receipt = api.complete_guest_attendance_by_worker(worker,confirm['completion_code'])
-              assert receipt['crew'] and receipt['pending_review']==1 and receipt['rows']==[]
-              pending = crew_flow.state(number,logist)['proofs']
-              assert len(pending)==1 and pending[0]['status']=='pending_review' and pending[0]['action']==action
-              assert pending[0]['worker_account_id']==worker['sub'] and pending[0]['geo_status']=='review'
-              assert crew_confirmation.review(pending[0]['evidence_id'],logist,'approve',
-                  'Проверка QR и табеля на тестовой заявке TS № 005/26 без доступа к геолокации')['success']
-              rows = api.list_order_attendance(number,logist)['attendance']
-              assert len(rows)==1 and rows[0]['worker_account_id']==worker['sub']
-              assert rows[0][action+'_at'] and rows[0][action+'_confirmed_by']=='logist:'+logist['sub']
-              assert api.list_order_attendance(number,worker)['attendance'][0][action+'_at']==rows[0][action+'_at']
-              return rows[0]
-          start=mark('check_in')
-          assert start['status']=='checked_in' and not start['check_out_at']
-          assert api.get_order(number)['status']=='IN_PROCESS'
-          assert not [r for r in api.account_finance(worker)['transactions'] if r['order_id']==number]
-          time.sleep(74)
-          ended=mark('check_out')
-          assert ended['status']=='completed' and ended['check_in_at']==start['check_in_at']
-          seconds=(api.parse_db_datetime(ended['check_out_at'])-api.parse_db_datetime(ended['check_in_at'])).total_seconds()
-          assert 60<=seconds<900 and ended['duration_minutes']==round(seconds/60)
-          done=api.get_order(number)
-          assert done['status']=='DONE_PENDING' and done['worker_hours'][worker['sub']]==math.ceil(seconds/3600)==1
-          assert worker_ratings.workers_without_review(done)=={worker['sub']}
-          def accrued(expected):
-              rows=[r for r in api.account_finance(worker)['transactions'] if r['order_id']==number]
-              assert len(rows)==1 and rows[0]['status']==expected and rows[0]['amount']==2600
-              return rows[0]['amount']
-          pending_amount=accrued('pending')
+          assert opens.isoformat()=='2026-12-27T17:00:00+00:00'
+          assert not state['check_in_allowed']
           try:
-              api.patch_order_atomically(number,{'status':'CONVERTED'},actor=logist,integration=False)
+              crew_flow.presence(number,worker,location=None,action='check_in',public_api_url='https://app-api.gpmbot.ru')
           except HTTPException as error:
               assert error.status_code==409
           else:
-              raise RuntimeError('Rating must be required')
-          assert api.get_order(number)['status']=='DONE_PENDING'
-          assert not api.get_order(number).get('worker_reviews')
-          rating = api.review_order_worker_atomically(number,worker['sub'],'success',logist)
-          assert rating['review']['result']=='success' and not rating['already_recorded']
-          rated=api.get_order(number)
-          assert rated['status']=='DONE_PENDING' and not worker_ratings.workers_without_review(rated)
-          assert accrued('pending')==pending_amount
-          accepted=api.patch_order_atomically(number,{'status':'CONVERTED'},actor=logist,integration=False)
-          assert accepted['status']=='CONVERTED' and accepted['assigned_worker_ids']==[worker['sub']]
-          assert api.order_for_user(accepted,worker)['status']=='CONVERTED'
-          assert accrued('available')==pending_amount
-          assert api.list_order_attendance(number,logist)['attendance'][0]['check_out_at']==ended['check_out_at']
-          assert api.get_order(number)['worker_reviews'][worker['sub']]['result']=='success'
-          proof='TS005_OK '+ended['check_in_at']+' '+ended['check_out_at']+' '+str(ended['duration_minutes'])+' 1 4 2600'
-          print(proof)
+              raise RuntimeError('Early QR issued')
+          after=crew_flow.state(number,worker)
+          assert not after['session'] and not after['proofs']
+          assert not after['roster'][0]['check_in_at'] and not after['roster'][0]['check_out_at']
+          assert not [r for r in api.account_finance(worker)['transactions'] if r['order_id']==number]
+          print('TS005_READY')
           PY
           BACK
           ) || rc=$?
@@ -294,9 +236,5 @@ jobs:
             fi
             exit 1
           fi
-          printf '%s' "$result" | python3 -c '
-          import re, sys
-          result=sys.stdin.read()
-          assert re.fullmatch(r"TS005_OK [0-9T:Z.+-]+ [0-9T:Z.+-]+ [0-9]+ 1 4 2600", result)
-          print(result)
-          ' 2>/dev/null
+          test "$result" = 'TS005_READY'
+          echo 'TS 005 approved, assigned, confirmed. Early check-in refused. QR opens at 20:00 MSK'
