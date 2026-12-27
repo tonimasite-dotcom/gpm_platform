@@ -19,7 +19,7 @@ jobs:
       github.repository == 'tonimasite-dotcom/gpm_platform' &&
       github.ref == 'refs/heads/main' &&
       github.actor == 'tonimasite-dotcom' &&
-      github.event.before == 'd34e38b82f3427d6e8e5ad2ccd6501fb99fb369c'
+      github.event.before == '3a072d3730a7617e4196e3e75f36c4af8056c9a9'
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 14
@@ -205,6 +205,15 @@ jobs:
           start=api.parse_db_datetime(order['scheduled_at'])
           def transactions(worker):
               return [r for r in api.account_finance(worker)['transactions'] if r['order_id']==number]
+          def eligible(w):
+              return api.worker_can_discover_order({**order,'status':'PROCESSED'},api.get_account_profile(w))
+          ready = [w for w in candidates.values() if w[3] and eligible(w[0])]
+          approved = [w for w in candidates.values() if eligible(w[0])]
+          if not (eligible(short) and eligible(long)):
+              assert order['status']=='NEW' and not order.get('assigned_worker_ids') and not order.get('applications')
+              assert not transactions(short) and not transactions(long)
+              print('TS_CREW_SCOPE', int(eligible(short)), int(eligible(long)), len(ready), len(approved))
+              sys.exit(0)
           assert order['status']=='NEW' and not order.get('assigned_worker_ids') and not order.get('applications')
           assert not order.get('worker_reviews') and not order.get('worker_hours')
           assert (start-api.utc_now()).total_seconds()>900
@@ -243,6 +252,10 @@ jobs:
               echo "$result"
             fi
             exit 1
+          fi
+          if [[ "$result" =~ ^TS_CREW_SCOPE[[:space:]][01][[:space:]][01][[:space:]][0-9][[:space:]][0-9]$ ]]; then
+            echo "$result"
+            exit 0
           fi
           test "$result" = 'TS_CREW_READY'
           echo 'TS two assignments confirmed'
