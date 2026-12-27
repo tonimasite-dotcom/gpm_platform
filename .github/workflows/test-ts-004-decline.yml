@@ -19,7 +19,7 @@ jobs:
       github.repository == 'tonimasite-dotcom/gpm_platform' &&
       github.ref == 'refs/heads/main' &&
       github.actor == 'tonimasite-dotcom' &&
-      github.event.before == 'be59e328c8ee09aadc9c5dc3ac3d86181964cc50'
+      github.event.before == '5ee8515a65a504fd5982a5237899940807b53a36'
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 8
@@ -67,6 +67,7 @@ jobs:
           unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
           ssh_opts=(-i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
                     -o UserKnownHostsFile="$hosts" -o UpdateHostKeys=no -o ConnectTimeout=10)
+          rc=0
           result=$(ssh "${ssh_opts[@]}" root@46.149.71.147 'bash -se' 2>/dev/null <<'BACK'
           set -euo pipefail
           test "$(echo "$SSH_CONNECTION" | cut -d " " -f3)" = 46.149.71.147
@@ -78,6 +79,15 @@ jobs:
           . /root/gpm-app-env
           set +a
           .venv/bin/python -B - <<'PY'
+          import sys
+          def report_failure(kind, error, trace):
+              while trace and trace.tb_frame.f_code.co_filename != '<stdin>':
+                  trace = trace.tb_next
+              issue = kind.__name__ if kind.__name__ in ('AssertionError','KeyError','TypeError','ValueError','AttributeError','RuntimeError','HTTPException','IndexError','UndefinedColumn','UndefinedTable','ImportError') else 'CheckError'
+              status = str(error.status_code) if issue == 'HTTPException' else '0'
+              print('TS_CHECK_FAILED', trace.tb_lineno if trace else 0, issue, status)
+              sys.exit(1)
+          sys.excepthook = report_failure
           from pathlib import Path
           import json
           import os
@@ -213,7 +223,13 @@ jobs:
           print(json.dumps(candidate, ensure_ascii=False, separators=(',',':')))
           PY
           BACK
-          )
+          ) || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            if [[ "$result" =~ ^TS_CHECK_FAILED[[:space:]][0-9]+[[:space:]][A-Za-z]+[[:space:]][0-9]+$ ]]; then
+              echo "$result"
+            fi
+            exit 1
+          fi
           printf '%s' "$result" | python3 -c '
           import json, sys, re
           data = json.load(sys.stdin)
