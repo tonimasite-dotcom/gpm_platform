@@ -1,0 +1,146 @@
+name: Inspect GPM logist role read-only
+
+on:
+  workflow_dispatch:
+    inputs:
+      report_key:
+        description: RSA 3072 public key (base64 DER SubjectPublicKeyInfo)
+        required: true
+        type: string
+  # The initial verification is limited to the approved merge from this exact base.
+  push:
+    branches: [main]
+    paths: [.github/workflows/inspect-gpm-logist-role.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'tonimasite-dotcom/gpm_platform' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'tonimasite-dotcom' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.event.before == 'a29e0fa8843024ad089d05cdb45e984a2938ecc2'))
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 5
+    steps:
+      - name: Validate report recipient
+        env:
+          REPORT_KEY: ${{ inputs.report_key || 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAi/RcZSKGP8oaA894vJA988lBvwPDpSk5ij9JP4mqIfRIHcdLkEGitA9tkRgcqANL/qf1SdYuvZWHcnE4ofDXfciFRjDLEKR9cpf5yVIZHTdQc/2F6ukANT6zNjq91BU+1lE85+Bo0S8pf8nwxuhCWiNDCRRpAinvhYE+d7OMPa+zxg5RpgWHYf3IBiTfycnF/bF4ODGksVRJDv9RdxA6IHMDn3JNXU0BlYy0DEkk1fQ/2XmNIcFvL2QHLolIQ/bD1EYEi5oaYj9MkKsg2uNdwsLua7N57yCVNU2w11WlZsuLr3BU5kbviM4wPkIf8mHwEOXFMbcEDBILsLqLIoKffudA6O9UVWTvhvPbNTaRtHbUrY6D7QWGFnh8v8zi0Og7JW+gFTulRVzNZoOeDRawkZ49L/REAxlP+UyEKWO2ciozyIZ6Z/f8pjEa8KDXy7nyTa+8ME4EFm6cDBNF/CvRLSwCj1Va464lkaj+29FCtdT4cpelyzdV5cGDT9vOXulrAgMBAAE=' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "${#REPORT_KEY}" -eq 564
+          [[ "$REPORT_KEY" =~ ^[A-Za-z0-9+/]+=$ ]]
+          printf '%s' "$REPORT_KEY" | base64 -d | openssl pkey -pubin -inform DER -out "$RUNNER_TEMP/report.pub"
+          openssl pkey -pubin -in "$RUNNER_TEMP/report.pub" -pubcheck -noout
+          test "$(printf 'probe' | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/report.pub" \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 | wc -c)" -eq 384
+      - name: Check active company logist permissions in GPM
+        shell: bash
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/gpm-check.key"
+          hosts="$RUNNER_TEMP/gpm-check.hosts"
+          trap 'rm -f -- "$key" "$hosts" "$RUNNER_TEMP/report.pub"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh_opts=(-i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+                    -o UserKnownHostsFile="$hosts" -o UpdateHostKeys=no -o ConnectTimeout=10)
+          ssh "${ssh_opts[@]}" root@186.246.10.163 'bash -se' <<'FRONT'
+          set -euo pipefail
+          test "$(echo "$SSH_CONNECTION" | cut -d " " -f3)" = 186.246.10.163
+          test -s /var/www/gpm-app/main.dart.js
+          grep -Fxq 'GPM_APP_API_URL=https://app-api.gpmbot.ru' /var/www/gpm-app/assets/.env
+          FRONT
+          echo 'GPM frontend verified'
+          report=$(ssh "${ssh_opts[@]}" root@46.149.71.147 'bash -se' 2>/dev/null <<'BACK'
+          set -euo pipefail
+          test "$(echo "$SSH_CONNECTION" | cut -d " " -f3)" = 46.149.71.147
+          cd /opt/gpm/gpm_platform
+          test "$(pwd -P)" = /opt/gpm/gpm_platform
+          test "$(git remote get-url origin)" = https://github.com/tonimasite-dotcom/gpm_platform.git
+          systemctl is-active --quiet gpm-app-api.service
+          set -a
+          . /root/gpm-app-env
+          set +a
+          .venv/bin/python -B - <<'PY'
+          from pathlib import Path
+          import json
+          import os
+          import subprocess
+          
+          root = Path('/opt/gpm/gpm_platform')
+          assert Path.cwd() == root and root.resolve() == root
+          assert os.environ['SSH_CONNECTION'].split()[2] == '46.149.71.147'
+          assert subprocess.check_output(['git', 'remote', 'get-url', 'origin'], text=True).strip() == 'https://github.com/tonimasite-dotcom/gpm_platform.git'
+          assert os.environ['GPM_APP_ENV'] == 'production'
+          from app import app_orders_api as api
+          
+          assert api.is_production_environment() and api.is_postgres_enabled()
+          assert api.ACCOUNTS_TABLE_NAME == 'gpm_app_accounts'
+          assert api.PROFILES_TABLE_NAME == 'gpm_app_profiles'
+          from app import crm_logist_ids, logist_admin
+          from app import crm_approved_workers_pilot as feed
+          from app import crew_storage
+          
+          with api.db_connection() as connection:
+              connection.set_session(readonly=True, autocommit=False, isolation_level='REPEATABLE READ')
+              with connection.cursor() as cursor:
+                  cursor.execute("SET LOCAL statement_timeout = '10s'")
+                  cursor.execute('SHOW transaction_read_only')
+                  assert cursor.fetchone()[0] == 'on'
+                  owner = crm_logist_ids.resolve(connection, 1)
+                  assert owner['crm_logist_id'] == 1
+                  cursor.execute("""
+                      SELECT a.username, p.data->>'display_name', p.data->>'email'
+                      FROM gpm_app_accounts a LEFT JOIN gpm_app_profiles p ON a.account_id=p.account_id
+                      WHERE a.account_id=%s AND a.role='logist' AND a.is_active
+                  """, (owner['account_id'],))
+                  login, display, email = (str(value or '').casefold().strip() for value in cursor.fetchone())
+                  policy = logist_admin._read_policy(connection, owner['account_id'])
+                  cursor.execute("""
+                      SELECT COUNT(*) FROM gpm_app_orders WHERE data->>'logist_account_id'=%s
+                      AND data->>'status' IN ('NEW','PROCESSED','IN_PROCESS','DONE_PENDING')
+                      AND COALESCE(data->>'moderation_parent_id','')=''
+                  """, (owner['account_id'],))
+                  count = cursor.fetchone()[0]
+                  report = {
+                      'admin': logist_admin.is_admin(1),
+                      'matching_name': 'митрофанов' in display and 'юрий' in display,
+                      'matching_short_login': login in ('mitrofanov', 'yuriy_mitrofanov', 'yuri_mitrofanov'),
+                      'matching_email': 'mitrofanov@gpm-workers.ru' in (login, email),
+                      'may_publish': policy['can_publish_orders'],
+                      'may_approve': policy['can_approve_workers'],
+                      'has_capacity': policy['max_orders'] is None or policy['max_orders'] > count,
+                      'enabled': crew_storage.enabled() and str(api.get_setting(feed.LIVE_FLAG,'false')).lower() == 'true',
+                  }
+              connection.rollback()
+          print(json.dumps(report, separators=(',', ':')))
+          PY
+          BACK
+          )
+          echo 'GPM API and read-only identity check passed'
+          printf '%s' "$report" | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert set(data) == {"admin","matching_name","matching_short_login","matching_email","may_publish","may_approve","has_capacity","enabled"}
+          assert all(type(v) is bool for v in data.values())
+          print(json.dumps(data, separators=(",", ":")))
+          ' 2>/dev/null | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/report.pub" \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 \
+            | openssl base64 -A | sed 's/^/GPM_REPORT=/'
+          echo
