@@ -1,0 +1,260 @@
+{
+  "as_of_utc": "2026-12-27T21:29:30Z",
+  "as_of_moscow": "2026-12-28T00:29:30+03:00",
+  "repository": "tonimasite-dotcom/gpm_platform",
+  "main": {
+    "head": "56e254d86f02c39c7f1f60976dd74e6679cc030a",
+    "tree": "7ccfe58ede9d5deaf423970c65e5e1de8bf655f1"
+  },
+  "web": "b10cc535f144616d491772f26463db22d52f723a",
+  "api": "b9a5ed3bd43c59526e4426dbd0e2759d90f7f224",
+  "previous_snapshot": "bf7b985491e2b93a124630a238dca1daed8492f7",
+  "backlog_snapshot": "f055c5770d21ddc10c4d3a9b67b0daef5417a86c",
+  "working_branches": {
+    "work/ts-accepted-shift-20261227": "ca1d4871f018f34326135bbaa8a19c3dac5ea095",
+    "work/ts-attendance-reconciliation-20261224": "76a32271b3bd82fc8be503c03c87db313906f20f",
+    "work/gpm-ts-routing-alerts-20261224": "4b5d2491fd19185f4bff7ad052671359660f226f",
+    "work/ts-orders-logist-alerts-20261224": "c331ba735ca0919e8e78c11586a2dd6de49a8116",
+    "codex/gpm-profile-steps-20261225": "dacb58ac200e649a686ced5a7d5d2770051cf4b4",
+    "codex/gpm-ts-assignment-demo": "f68a5ead9e621e799d3efeb13898984b3bb0617f",
+    "codex/ts-real-worker-verification": "c71db9a6709e1ee947181459d6c7bd2dbaaa1eaf"
+  },
+  "production_backup": {
+    "run": 51928491974,
+    "attempt": 3,
+    "verified_primary_and_secondary_servers": true,
+    "restore_test": "success",
+    "offsite_encrypted_artifact_expires_utc": "2027-01-26T16:09:44Z"
+  },
+  "runs": {
+    "51784543520": {
+      "name": "Deploy production",
+      "sha": "b10cc535f144616d491772f26463db22d52f723a",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-25T12:27:00Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51784543520"
+    },
+    "51795962004": {
+      "name": "Deploy production",
+      "sha": "b9a5ed3bd43c59526e4426dbd0e2759d90f7f224",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-25T14:00:07Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51795962004"
+    },
+    "52168613793": {
+      "name": "Deploy demo",
+      "sha": "56e254d86f02c39c7f1f60976dd74e6679cc030a",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T20:45:19Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52168613793"
+    },
+    "51928491974": {
+      "name": "Backup production",
+      "sha": "b9a5ed3bd43c59526e4426dbd0e2759d90f7f224",
+      "run_attempt": 3,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T16:09:49Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51928491974"
+    },
+    "52088035892": {
+      "name": "Inspect GPM TS pairs read-only",
+      "sha": "a29e0fa8843024ad089d05cdb45e984a2938ecc2",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T09:27:25Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52088035892"
+    },
+    "52088992768": {
+      "name": "Inspect GPM logist role read-only",
+      "sha": "02a47232254dc16ad03bffdd67d06e458fe50f36",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T09:35:55Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52088992768"
+    },
+    "52092528616": {
+      "name": "Verify one GPM test worker for TS",
+      "sha": "f7ea163ea4cf98f05d24be41a3e5927c7e6561d5",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T10:07:29Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52092528616"
+    },
+    "52093218600": {
+      "name": "Check approved TS test application",
+      "sha": "a0a8255c2998b362b34e78fd0488dca154cdbcc2",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T10:13:17Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52093218600"
+    },
+    "52116775606": {
+      "name": "Check TS 004 worker refusal",
+      "sha": "dd041d6958ba222e7384e3485a80d48f586b3a7a",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T13:39:11Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52116775606"
+    },
+    "52119053625": {
+      "name": "Check TS 004 worker confirmation",
+      "sha": "27cc374e408479378009eb6d99aa34d7d1a063f6",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T13:58:12Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52119053625"
+    },
+    "52136196177": {
+      "name": "Check TS 005 approval and QR start time",
+      "sha": "271194906621b20058975976f5cba76c8d11a44b",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T16:17:13Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52136196177"
+    },
+    "52140979251": {
+      "name": "Check TS 005 QR and settlement",
+      "sha": "48ba7732c28f4c22749884ab2d2925feee244aed",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T17:01:24Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52140979251"
+    },
+    "52164334506": {
+      "name": "Check TS two test assignments",
+      "sha": "260b0f2c14246c161af1948bfb42556bb6ae8f58",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T20:06:48Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52164334506"
+    },
+    "52164848922": {
+      "name": "Check TS test worker availability",
+      "sha": "b83bb5bdeb07af28f44e4d5299472ec1b7ce0a0d",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T20:10:57Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52164848922"
+    },
+    "52164935038": {
+      "name": "Check TS test worker availability",
+      "sha": "4d7d2067756db3884cec93cab99472a557224c2a",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T20:11:38Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52164935038"
+    },
+    "52165813285": {
+      "name": "CI",
+      "sha": "ca1d4871f018f34326135bbaa8a19c3dac5ea095",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-27T20:23:02Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52165813285"
+    },
+    "52166864755": {
+      "name": "Verify the two test shifts and restore the worker cities",
+      "sha": "7214f2bfcc93ab6b2a3ffac1b88d09ab8c74e3e1",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "completed_utc": "2026-12-27T20:41:52Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/52166864755"
+    },
+    "51656927779": {
+      "name": "CI",
+      "sha": "ca94861651f79368f0bcd7a78f7419233ca49f82",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-24T19:59:58Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51656927779"
+    },
+    "51656113223": {
+      "name": "CI",
+      "sha": "c331ba735ca0919e8e78c11586a2dd6de49a8116",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-24T19:53:15Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51656113223"
+    },
+    "51660068362": {
+      "name": "CI",
+      "sha": "92d6be75061041b2ef1381ebd05dc57872797182",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "completed_utc": "2026-12-24T20:20:31Z",
+      "url": "https://github.com/tonimasite-dotcom/gpm_platform/actions/runs/51660068362"
+    }
+  },
+  "ts": {
+    "confirmed_utc": "2026-12-27T21:27:38Z",
+    "php": "8.5.12",
+    "mysql": "8.4.13",
+    "laravel": "13.39.0",
+    "period_seconds": 60,
+    "ts_services": "active",
+    "last_sync": "success",
+    "orders": {
+      "001/26": "TS only",
+      "002/26": "TS only",
+      "003/26": "IN_PROCESS",
+      "004/26": "IN_PROCESS",
+      "005/26": "CONVERTED",
+      "007/26": "NEW"
+    },
+    "shift_005": {
+      "actual_minutes": 1,
+      "minimum_hours": 4,
+      "rate_rub": 650,
+      "accrual_rub": 2600,
+      "issued": false
+    },
+    "shift_007": {
+      "attempt": 1,
+      "confirmed_assignments": 0,
+      "timesheets": 0,
+      "accruals": 0,
+      "city_list_verified": false,
+      "rerun_authorized": false
+    },
+    "synthetic_two_shifts": {
+      "worked_minutes": [
+        60,
+        300
+      ],
+      "billable_hours": [
+        4,
+        5
+      ],
+      "accruals_rub": [
+        2600,
+        3250
+      ],
+      "gpm_ci": "success",
+      "ts_trial": "rolled_back",
+      "end_to_end": "incomplete"
+    }
+  }
+}
