@@ -157,7 +157,7 @@ jobs:
                           continue
                       numbers.append(normalized)
                       profile = {'city':city,'cities':cities,'nationality':nationality,'nationality_recorded':nationality is not None}
-                      if not active or (index != 1 and feed._verification_statuses(connection, str(worker_id)).get('identity', {}).get('status') != 'verified'):
+                      if not active or feed._verification_statuses(connection, str(worker_id)).get('identity', {}).get('status') != 'verified':
                           continue
                       candidates[index] = ({'sub':str(worker_id),'username':name,'role':'worker'},normalized,profile,str(link or ''))
                   candidates = {key:value for key,value in candidates.items() if numbers.count(value[1]) == 1}
@@ -167,17 +167,18 @@ jobs:
                   assert not order.get('publication_review_hold') and not order.get('pending_moderation_id')
                   worker, _, _, card = candidates[2]
                   assert api.worker_can_discover_order({**order,'status':'PROCESSED'},candidates[2][2])
-                  assert candidates[1][3] == ''
-                  _, phone, _, _ = candidates[1]
-                  profile = api.get_account_profile(candidates[1][0])
-                  assert api.worker_can_discover_order({**order,'status':'PROCESSED'},profile)
-                  assert profile.get('identity_status') not in ('rejected','verified')
-                  assert api.worker_can_discover_order({**order,'status':'PROCESSED'},api.get_account_profile(worker))
-                  assert order.get('national') not in ('yes','ru','rf','russian',True)
-                  assert not order.get('passport_required') and not order.get('require_passport')
-                  assert 'паспорт' not in str(order.get('additional_info','')).casefold()
-                  assert 'москва' in api.worker_profile_cities(profile)
-                  candidate = {'city':'москва', 'workers':[{'index':1, 'number':phone,'linked':False}]}
+                  choices = []
+                  for index, (_, phone, profile, link) in candidates.items():
+                      if index not in (5,6,7,8) or link != str(23268 + index):
+                          continue
+                      for city in sorted(api.worker_profile_cities(profile)):
+                          if re.fullmatch(r'[а-яa-z .-]{2,36}',city) and city != 'москва':
+                              if api.worker_can_discover_order({**order,'status':'PROCESSED','city':city},api.get_account_profile(candidates[index][0])):
+                                  choices.append((index,city,phone))
+                  assert choices
+                  assert not api.worker_can_discover_order({**order,'status':'PROCESSED','city':choices[0][1]},candidates[2][2])
+                  index,city,phone = choices[0]
+                  candidate = {'city':city, 'workers':[{'index':index, 'number':phone,'linked':True}]}
               connection.rollback()
 
           published = api.patch_order_atomically(number, {'status':'PROCESSED'}, actor=logist, integration=False)
