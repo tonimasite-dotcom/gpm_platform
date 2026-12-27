@@ -1,4 +1,4 @@
-name: Check TS two test assignments
+name: Check TS test worker availability
 
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
       github.repository == 'tonimasite-dotcom/gpm_platform' &&
       github.ref == 'refs/heads/main' &&
       github.actor == 'tonimasite-dotcom' &&
-      github.event.before == '3a072d3730a7617e4196e3e75f36c4af8056c9a9'
+      github.event.before == '260b0f2c14246c161af1948bfb42556bb6ae8f58'
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 14
@@ -38,7 +38,7 @@ jobs:
           elapsed = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(run["updated_at"].replace("Z","+00:00"))
           assert datetime.timedelta() <= elapsed <= datetime.timedelta(hours=6)
           '
-      - name: Check two test workers on TS
+      - name: Read test location availability
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -163,7 +163,7 @@ jobs:
                   """, (api.CRM_SYNC_INSTANCE,))
                   rows = cursor.fetchall()
                   assert len(rows) == 9
-                  candidates, numbers = {}, []
+                  candidates, numbers, active_profiles = {}, [], []
                   for index, (worker_id, name, active, phone, cities, city, nationality, link) in enumerate(rows,1):
                       try:
                           normalized = normalize_russian_phone(phone)
@@ -171,6 +171,8 @@ jobs:
                           continue
                       numbers.append(normalized)
                       profile = {'city':city,'cities':cities,'nationality':nationality,'nationality_recorded':nationality is not None}
+                      if active:
+                          active_profiles.append(profile)
                       if not active or feed._verification_statuses(connection, str(worker_id)).get('identity', {}).get('status') != 'verified':
                           continue
                       candidates[index] = ({'sub':str(worker_id),'username':name,'role':'worker'},normalized,profile,str(link or ''))
@@ -207,43 +209,12 @@ jobs:
               return [r for r in api.account_finance(worker)['transactions'] if r['order_id']==number]
           def eligible(w):
               return api.worker_can_discover_order({**order,'status':'PROCESSED'},api.get_account_profile(w))
-          ready = [w for w in candidates.values() if w[3] and eligible(w[0])]
-          approved = [w for w in candidates.values() if eligible(w[0])]
-          if not (eligible(short) and eligible(long)):
-              assert order['status']=='NEW' and not order.get('assigned_worker_ids') and not order.get('applications')
-              assert not transactions(short) and not transactions(long)
-              print('TS_CREW_SCOPE', int(eligible(short)), int(eligible(long)), len(ready), len(approved))
-              sys.exit(0)
           assert order['status']=='NEW' and not order.get('assigned_worker_ids') and not order.get('applications')
-          assert not order.get('worker_reviews') and not order.get('worker_hours')
-          assert (start-api.utc_now()).total_seconds()>900
-          for w in workers.values():
-              assert not transactions(w)
-              assert api.worker_can_discover_order({**order,'status':'PROCESSED'},api.get_account_profile(w))
-          published=api.patch_order_atomically(number,{'status':'PROCESSED'},actor=logist,integration=False)
-          assert published['status']=='PROCESSED' and published['logist_account_id']==logist['sub']
-          applications=[]
-          for w in workers.values():
-              assert api.worker_can_discover_order(published,api.get_account_profile(w))
-              application=api.apply_to_order_atomically(number,w,terms_revision=api.order_changes.revision(published))
-              assert application['status']=='PENDING' and application['worker_id']==w['sub']
-              applications.append(application['id'])
-          for app_id in applications:
-              api.decide_order_application_atomically(number,app_id,'APPROVED',logist)
-          current=api.get_order(number)
-          assert current['status']=='IN_PROCESS' and set(current['assigned_worker_ids'])==worker_ids
-          for w in workers.values():
-              decision=assignment_confirmation.application_for(current,w['sub'])
-              assert decision['status']=='APPROVED' and decision['assignment_confirmation']['status']=='PENDING'
-              revision=decision['assignment_confirmation']['revision']
-              assert re.fullmatch(r'[0-9a-f]{32}',revision)
-              api.decide_worker_assignment_atomically(number,w,revision,True)
-          current=api.get_order(number)
-          assert current['status']=='IN_PROCESS' and set(current['assigned_worker_ids'])==worker_ids
-          for w in workers.values():
-              assert api.order_for_user(current,w)['assignment_confirmation_status']=='CONFIRMED'
-              assert not transactions(w)
-          print('TS_CREW_READY')
+          assert not transactions(short) and not transactions(long)
+          source={**order,'status':'PROCESSED'}
+          all_available=sum(api.worker_can_discover_order(source,profile) for profile in active_profiles)
+          same_city=api.order_city_identity(source) in api.worker_profile_cities(api.get_account_profile(long))
+          print('TS_CREW_SCOPE', int(eligible(short)), int(eligible(long)), int(same_city), all_available)
           PY
           BACK
           ) || rc=$?
@@ -257,6 +228,4 @@ jobs:
             echo "$result"
             exit 0
           fi
-          test "$result" = 'TS_CREW_READY'
-          echo 'TS two assignments confirmed'
-
+          exit 1
