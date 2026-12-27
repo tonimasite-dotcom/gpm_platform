@@ -1,0 +1,135 @@
+name: Inspect GPM workers read-only
+
+on:
+  workflow_dispatch:
+    inputs:
+      report_key:
+        description: RSA 3072 public key (base64 DER SubjectPublicKeyInfo)
+        required: true
+        type: string
+  # The initial verification is limited to the approved merge from this exact base.
+  push:
+    branches: [main]
+    paths: [.github/workflows/inspect-gpm-workers.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'tonimasite-dotcom/gpm_platform' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'tonimasite-dotcom' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.event.before == 'b9a5ed3bd43c59526e4426dbd0e2759d90f7f224'))
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 5
+    steps:
+      - name: Validate report recipient
+        env:
+          REPORT_KEY: ${{ inputs.report_key || 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAp6xQzv6I/A3HibilbAI5Kwib4AHPIpZCcmSAyTWsxaq6UY9iILsyppKt9XlrL5u/Jhhs+hCFdZ1QBJ9F+hgPaV02H/idQA1KofuuzWxKfqjAy4u/yJQMqAogvFwMgcPdEl7gyc874yJrIYKxJ7HWXUNwOZYcXAeHGQqpFXx0ehulaTv4/l+xYFARnwyRtRpj/FWDFsmbDKt+UIvtybcxhLZxfhu+uY8yABpFtVc1+s6cKXgDE5u7pzfD9arDXkrZK97l0Pqt2utv2Rom1GOEpQDVkAyziDK9gVisQcTgd2oKHbOexkJkkJP95ujAeJkAp/tMKW0hIbZjwlhkbTjUhTHJYRxx4kHLylalyGgYSEWxHtkhFvQmX+wR36VUMY51ofZTHUUDKacT1NfyeQGOY/a4sodwddFnFxTEfq9bezEk34fir4kg2fowXDXxuatda1kvARd/BzDoEiJWBKlP1rS7V6CNy8ArqPHkRdpzgPXpdQuqWIcjRA0RPL8x54jBAgMBAAE=' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$REPORT_KEY" =~ ^[A-Za-z0-9+/]{564}$ ]]
+          printf '%s' "$REPORT_KEY" | base64 -d | openssl pkey -pubin -inform DER -out "$RUNNER_TEMP/report.pub"
+          openssl rsa -pubin -in "$RUNNER_TEMP/report.pub" -noout -text | grep -Fxq 'Public-Key: (3072 bit)'
+      - name: Verify GPM servers and count worker accounts
+        shell: bash
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/gpm-check.key"
+          hosts="$RUNNER_TEMP/gpm-check.hosts"
+          trap 'rm -f -- "$key" "$hosts" "$RUNNER_TEMP/report.pub"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh_opts=(-i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+                    -o UserKnownHostsFile="$hosts" -o UpdateHostKeys=no -o ConnectTimeout=10)
+          ssh "${ssh_opts[@]}" root@186.246.10.163 'bash -se' <<'FRONT'
+          set -euo pipefail
+          test "$(echo "$SSH_CONNECTION" | cut -d " " -f3)" = 186.246.10.163
+          test -s /var/www/gpm-app/main.dart.js
+          grep -Fxq 'GPM_APP_API_URL=https://app-api.gpmbot.ru' /var/www/gpm-app/assets/.env
+          FRONT
+          echo 'GPM frontend verified'
+          report=$(ssh "${ssh_opts[@]}" root@46.149.71.147 'bash -se' 2>/dev/null <<'BACK'
+          set -euo pipefail
+          test "$(echo "$SSH_CONNECTION" | cut -d " " -f3)" = 46.149.71.147
+          cd /opt/gpm/gpm_platform
+          test "$(pwd -P)" = /opt/gpm/gpm_platform
+          test "$(git remote get-url origin)" = https://github.com/tonimasite-dotcom/gpm_platform.git
+          systemctl is-active --quiet gpm-app-api.service
+          set -a
+          . /root/gpm-app-env
+          set +a
+          .venv/bin/python -B - <<'PY'
+          from pathlib import Path
+          import json
+          import os
+          import subprocess
+          
+          root = Path('/opt/gpm/gpm_platform')
+          assert Path.cwd() == root and root.resolve() == root
+          assert os.environ['SSH_CONNECTION'].split()[2] == '46.149.71.147'
+          assert subprocess.check_output(['git', 'remote', 'get-url', 'origin'], text=True).strip() == 'https://github.com/tonimasite-dotcom/gpm_platform.git'
+          assert os.environ['GPM_APP_ENV'] == 'production'
+          from app import app_orders_api as api
+          
+          assert api.is_production_environment() and api.is_postgres_enabled()
+          assert api.ACCOUNTS_TABLE_NAME == 'gpm_app_accounts'
+          assert api.PROFILES_TABLE_NAME == 'gpm_app_profiles'
+          order = {'status': 'PROCESSED', 'city': 'Москва', 'national': 'any'}
+          counts = dict(total=0, active=0, moscow=0, moscow_rf=0)
+          with api.db_connection() as connection:
+              connection.set_session(readonly=True, autocommit=False, isolation_level='REPEATABLE READ')
+              with connection.cursor() as cursor:
+                  cursor.execute('SHOW transaction_read_only')
+                  assert cursor.fetchone()[0] == 'on'
+                  cursor.execute("SET LOCAL statement_timeout = '10s'")
+                  cursor.execute("""
+                      SELECT a.is_active, p.data->'cities', p.data->'nationality'
+                      FROM gpm_app_accounts a
+                      LEFT JOIN gpm_app_profiles p ON a.account_id = p.account_id
+                      WHERE a.role = 'worker'
+                  """)
+                  for active, cities, nationality in cursor:
+                      counts['total'] += 1
+                      if not active:
+                          continue
+                      counts['active'] += 1
+                      profile = {'cities': cities or [], 'nationality': nationality, 'nationality_recorded': nationality is not None}
+                      if api.worker_can_discover_order(order, profile):
+                          counts['moscow'] += 1
+                          if api.worker_can_discover_order({**order, 'national': 'yes'}, profile):
+                              counts['moscow_rf'] += 1
+              connection.rollback()
+          assert 0 <= counts['moscow_rf'] <= counts['moscow'] <= counts['active'] <= counts['total']
+          print(json.dumps(counts, separators=(',', ':')))
+          PY
+          BACK
+          )
+          echo 'GPM API and read-only database check passed'
+          printf '%s' "$report" | python3 -c '
+          import json, sys
+          counts = json.load(sys.stdin)
+          keys = ("total", "active", "moscow", "moscow_rf")
+          assert set(counts) == set(keys)
+          assert all(type(counts[k]) is int and counts[k] >= 0 for k in keys)
+          assert counts["moscow_rf"] <= counts["moscow"] <= counts["active"] <= counts["total"]
+          print(json.dumps(counts, separators=(",", ":")))
+          ' 2>/dev/null | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/report.pub" \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 \
+            | openssl base64 -A | sed 's/^/GPM_REPORT=/'
+          echo
