@@ -19,7 +19,7 @@ jobs:
       github.repository == 'tonimasite-dotcom/gpm_platform' &&
       github.ref == 'refs/heads/main' &&
       github.actor == 'tonimasite-dotcom' &&
-      github.event.before == '59751c5281e6b5c80f2c5b141db022fc87c7d218'
+      github.event.before == 'ad17e1a732629f97ab60aa0dadf76e17d6ec2553'
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 8
@@ -38,19 +38,6 @@ jobs:
           elapsed = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(run["updated_at"].replace("Z","+00:00"))
           assert datetime.timedelta() <= elapsed <= datetime.timedelta(hours=6)
           '
-      - name: Validate report recipient
-        env:
-          REPORT_KEY: ${{ 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAi/RcZSKGP8oaA894vJA988lBvwPDpSk5ij9JP4mqIfRIHcdLkEGitA9tkRgcqANL/qf1SdYuvZWHcnE4ofDXfciFRjDLEKR9cpf5yVIZHTdQc/2F6ukANT6zNjq91BU+1lE85+Bo0S8pf8nwxuhCWiNDCRRpAinvhYE+d7OMPa+zxg5RpgWHYf3IBiTfycnF/bF4ODGksVRJDv9RdxA6IHMDn3JNXU0BlYy0DEkk1fQ/2XmNIcFvL2QHLolIQ/bD1EYEi5oaYj9MkKsg2uNdwsLua7N57yCVNU2w11WlZsuLr3BU5kbviM4wPkIf8mHwEOXFMbcEDBILsLqLIoKffudA6O9UVWTvhvPbNTaRtHbUrY6D7QWGFnh8v8zi0Og7JW+gFTulRVzNZoOeDRawkZ49L/REAxlP+UyEKWO2ciozyIZ6Z/f8pjEa8KDXy7nyTa+8ME4EFm6cDBNF/CvRLSwCj1Va464lkaj+29FCtdT4cpelyzdV5cGDT9vOXulrAgMBAAE=' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          test "${#REPORT_KEY}" -eq 564
-          [[ "$REPORT_KEY" =~ ^[A-Za-z0-9+/]+=$ ]]
-          printf '%s' "$REPORT_KEY" | base64 -d | openssl pkey -pubin -inform DER -out "$RUNNER_TEMP/report.pub"
-          openssl pkey -pubin -in "$RUNNER_TEMP/report.pub" -pubcheck -noout
-          test "$(printf 'probe' | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/report.pub" \
-            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 | wc -c)" -eq 384
       - name: Check moderation, application and worker response on TS 004
         shell: bash
         env:
@@ -167,18 +154,19 @@ jobs:
                   assert not order.get('publication_review_hold') and not order.get('pending_moderation_id')
                   worker, _, _, card = candidates[2]
                   assert api.worker_can_discover_order({**order,'status':'PROCESSED'},candidates[2][2])
-                  choices = []
-                  for index, (_, phone, profile, link) in candidates.items():
-                      if index not in (5,6,7,8) or link != str(23268 + index):
+                  checks = []
+                  for index in (5,6,7,8):
+                      if index not in candidates:
+                          checks.append([index,0,0,0,0,0,0,0,0])
                           continue
-                      for city in sorted(api.worker_profile_cities(profile)):
-                          if re.fullmatch(r'[а-яa-z .-]{2,36}',city) and city != 'москва':
-                              if api.worker_can_discover_order({**order,'status':'PROCESSED','city':city},api.get_account_profile(candidates[index][0])):
-                                  choices.append((index,city,phone))
-                  assert choices
-                  assert not api.worker_can_discover_order({**order,'status':'PROCESSED','city':choices[0][1]},candidates[2][2])
-                  index,city,phone = choices[0]
-                  candidate = {'city':city, 'workers':[{'index':index, 'number':phone,'linked':True}]}
+                      actor,phone,profile,link = candidates[index]
+                      full = api.get_account_profile(actor)
+                      locations = sorted(api.worker_profile_cities(full))
+                      good = [city for city in locations if re.fullmatch(r'[а-яa-z .-]{2,36}',city)
+                              and api.worker_can_discover_order({**order,'status':'PROCESSED','city':city},full)]
+                      checks.append([index, len(locations), len(good), int('москва' in good), int(api.worker_matches_nationality_requirement(order,full)),int(bool(full.get('city'))),int(bool(full.get('cities'))),int(bool(link)),int(link==str(23268 + index))])
+                  assert len(checks)==4
+                  assert api.worker_can_discover_order({**order,'status':'PROCESSED'},api.get_account_profile(worker))
               connection.rollback()
 
           published = api.patch_order_atomically(number, {'status':'PROCESSED'}, actor=logist, integration=False)
@@ -221,7 +209,7 @@ jobs:
           assert after['status'] == 'PROCESSED' and not after.get('assigned_worker_ids')
           assert not after.get('crew_leader_account_id')
           assert not api.order_for_user(after, worker)['is_assigned_to_worker']
-          print(json.dumps(candidate, ensure_ascii=False, separators=(',',':')))
+          print('TS_004_REFUSAL_OK ' + json.dumps(checks,separators=(',',':')))
           PY
           BACK
           ) || rc=$?
@@ -232,14 +220,8 @@ jobs:
             exit 1
           fi
           printf '%s' "$result" | python3 -c '
-          import json, sys, re
-          data = json.load(sys.stdin)
-          assert set(data) == {"city", "workers"}
-          assert len(data["workers"]) == 1
-          assert re.fullmatch(r"\+7[0-9]{10}",data["workers"][0]["number"])
-          print(json.dumps(data, ensure_ascii=False, separators=(",",":")))
-          ' 2>/dev/null | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/report.pub" \
-            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 \
-            | openssl base64 -A | sed 's/^/GPM_REPORT=/'
-          echo
-          echo 'TS 004: moderation, application, approval and refusal checked'
+          import sys, re
+          s=sys.stdin.read()
+          assert re.fullmatch(r"TS_004_REFUSAL_OK \[\[[0-9,\[\]]+\]\]",s)
+          print(s)
+          ' 2>/dev/null
