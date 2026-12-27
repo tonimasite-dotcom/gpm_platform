@@ -41,17 +41,17 @@ class ShiftMinimum(unittest.TestCase):
         with self.db() as conn:
             api.write_order_in_connection(conn, self.order)
         self.mark("check_in", start, [self.leader, self.member])
-        self.mark("check_out", start + timedelta(hours=1), [self.member])
+        self.mark("check_out", start + timedelta(hours=1), [self.leader])
         self.assertEqual(api.get_order(number)["status"], "IN_PROCESS")
         self.assertFalse(api.account_finance(self.member)["transactions"])
         self.assertFalse(api.account_finance(self.leader)["transactions"])
-        self.mark("check_out", start + timedelta(hours=5), [self.leader])
+        self.mark("check_out", start + timedelta(hours=5), [self.member])
         done = api.get_order(number)
         self.assertEqual(done["status"], "DONE_PENDING")
-        self.assertEqual(done["worker_hours"], {"member": 1, "leader": 5})
+        self.assertEqual(done["worker_hours"], {"leader": 1, "member": 5})
         rows = api.list_order_attendance(number, self.logist)["attendance"]
         self.assertEqual({r["worker_account_id"]: r["duration_minutes"] for r in rows},
-                         {"member": 60, "leader": 300})
+                         {"leader": 60, "member": 300})
         self.error(409, api.patch_order_atomically, number, {"status": "CONVERTED"},
                    actor=self.logist, integration=False)
         for w in (self.leader, self.member):
@@ -59,7 +59,7 @@ class ShiftMinimum(unittest.TestCase):
         accepted = api.patch_order_atomically(number, {"status": "CONVERTED"},
                                               actor=self.logist, integration=False)
         self.assertEqual(accepted["status"], "CONVERTED")
-        for worker, expected in [(self.member, 2600), (self.leader, 3250)]:
+        for worker, expected in [(self.leader, 2600), (self.member, 3250)]:
             receipts = api.account_finance(worker)["transactions"]
             self.assertEqual([(r["order_id"], r["amount"], r["status"]) for r in receipts],
                              [(number, expected, "available")])
