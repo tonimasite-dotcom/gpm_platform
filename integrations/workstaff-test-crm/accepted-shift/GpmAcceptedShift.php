@@ -79,6 +79,10 @@ final class GpmAcceptedShift
         if (!$rows || $members->count() !== count($rows) || count($rows) !== (int) $order->loader_count) {
             throw new DomainException('Состав заказа в TS и GPM различается.');
         }
+        $leaders = $members->filter(fn ($row) => (int) $row->brigadier === 1);
+        if (count($rows) > 1 && $leaders->count() !== 1) {
+            throw new DomainException('Проверьте старшего в заказе TS.');
+        }
         $members = $members->keyBy('user_id');
         $calculation = new WorkerCalculationState($order);
         if (!$calculation->enabled()) {
@@ -93,13 +97,21 @@ final class GpmAcceptedShift
             $member = $members->pull($id);
             $worker = User::whereKey($id)->lockForUpdate()->first();
             $rate = $calculation->rate($id);
-            if (!$member || !$member->gpm_assignment_revision || $member->added || $member->brigadier
+            $brigadier = $member && (int) $member->brigadier === 1;
+            // TS has no separate rate for a newly appointed brigadier in a flat-rate GPM order.
+            if ($brigadier && (float) $rate === 0.0) {
+                $rate = $order->workers_cost;
+            }
+            if (!$member || !$member->gpm_assignment_revision || $member->added
+                || ($member->brigadier !== null && !$brigadier)
+                || ($brigadier || count($rows) === 1) !== ($row['is_leader'] ?? null)
                 || !$worker || !$worker->active || $worker->getRoleNames()->all() !== ['loader']
                 || (float) $rate !== (float) $order->workers_cost || (float) (int) $rate !== (float) $rate) {
                 throw new DomainException('Проверьте назначение исполнителя и ставку.');
             }
             $entry = self::hoursAndPay($row, $zone, (int) $order->min_time, (int) $rate);
             $entries[$id] = $entry + $row;
+            $entries[$id]['cash_pending'] = $brigadier && (int) $order->payment_type_id === Order::CASH_PAYMENT;
             $items[] = ['id' => $id, 'rate' => $rate, 'calculation' => ['mode' => 'manual',
                 'client_minimum' => $calculation->state($id)['client_minimum']]];
             $total += $entry['amount'];
@@ -113,7 +125,7 @@ final class GpmAcceptedShift
                     'user_id' => $id, 'order_id' => $order->id, 'day' => $day,
                     'day_of_week' => $weekdays[$weekday], 'can_work' => true,
                     'work_from' => $entry['from'], 'work_to' => $entry['to'],
-                    'pay' => $entry['amount'], 'cost' => $entry['amount'], 'money_received' => true,
+                    'pay' => $entry['amount'], 'cost' => $entry['amount'], 'money_received' => !$entry['cash_pending'],
                     'prize' => 0, 'penalty' => 0, 'created_by' => $owner->id,
                 ]);
                 OrderFinancialLifecycle::createReportForNewPlanning($plan, [

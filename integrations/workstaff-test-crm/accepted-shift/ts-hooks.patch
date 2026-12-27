@@ -90,7 +90,7 @@
              ->addColumn('timezone', function (Order $order) {
 --- a/relay.py
 +++ b/relay.py
-@@ -210,4 +210,47 @@
+@@ -210,4 +210,48 @@
  
  
 +def accepted_shift(number, path, data, crm_id):
@@ -126,8 +126,9 @@
 +        check(worker and type(row['duration_minutes']) is int and row['duration_minutes'] >= 0)
 +        for action in ('check_in', 'check_out'):
 +            check(row[action + '_at'] == marks.pop((worker, card, action)))
-+        rows.append({k: row[k] for k in ('crm_worker_id', 'check_in_at', 'check_out_at', 'duration_minutes')})
-+    check(not marks)
++        check(type(row['is_leader']) is bool)
++        rows.append({k: row[k] for k in ('crm_worker_id', 'check_in_at', 'check_out_at', 'duration_minutes', 'is_leader')})
++    check(not marks and sum(r["is_leader"] for r in rows) == 1)
 +    code, after = snapshot(number, crm_id)
 +    if code != 200 or before != after:
 +        return 409, {}
@@ -138,7 +139,7 @@
 +
  def request(method, path, data, local_key, crm_id='1'):
      check(re.fullmatch('[1-9][0-9]{0,8}',crm_id))
-@@ -229,4 +272,6 @@
+@@ -229,4 +273,6 @@
          return snapshot(number, crm_id)
      if method == 'POST' and action == 'crew-attendance':
 +        if data.get('operation') == 'export':
