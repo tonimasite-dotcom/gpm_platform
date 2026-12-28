@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import os
+import json
 import re
 import signal
 import sys
@@ -130,7 +131,7 @@ def check_identity(case, order):
     require(len(case.ids) == len(set(case.cards)) == 2, "duplicate_worker_or_card")
 
 
-def preflight(case):
+def preflight(case, temporary_city=False):
     with step("order.preflight"):
         order = read_order(case.number)
         check_identity(case, order)
@@ -142,21 +143,94 @@ def preflight(case):
     for label, worker in zip(("short", "long"), case.workers):
         with step("eligibility." + label):
             profile = api.get_account_profile(worker)
+            if label == "long" and temporary_city:
+                require(isinstance(profile.get("cities"), list) and "Москва" not in profile["cities"], "unexpected_original_cities")
+                require(api.is_postgres_enabled(), "temporary_city_requires_postgres")
+                profile = {**profile, "cities": profile["cities"] + ["Москва"]}
             require(api.order_city_identity(order) in api.worker_profile_cities(profile), "city_mismatch")
             require(api.worker_can_discover_order({**order, "status": "PROCESSED"}, profile), "worker_ineligible")
     return order
 
 
-def assign(case):
-    # Eligibility is checked before any write. This scenario never edits worker profiles.
-    preflight(case)
+
+class DeferredCommit:
+    """The API reads and writes in the caller's transaction. Only the caller commits."""
+
+    def __init__(self, connection):
+        self.connection = connection
+        self.requested = False
+
+    def cursor(self):
+        return self.connection.cursor()
+
+    def commit(self):
+        require(not self.requested, "multiple_commit_requests")
+        self.requested = True
+
+
+def apply_with_temporary_city(case, published):
+    worker = case.workers[1]
+    require(api.is_postgres_enabled(), "temporary_city_requires_postgres")
+    with step("apply.long.atomic"):
+        with api.db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+            original = api._read_profile_in_connection(conn, worker["sub"])
+            cities = original.get("cities")
+            require(isinstance(cities, list) and 0 < len(cities) < 20, "unexpected_original_cities")
+            require(all(isinstance(x, str) for x in cities), "unexpected_original_cities")
+            require("Москва" not in cities and original.get("city") != "Москва", "city_already_present")
+            require(api._clean_profile_value("cities", cities + ["Москва"]) == cities + ["Москва"], "city_invalid")
+            with conn.cursor() as cur:
+                cur.execute("SELECT data, updated_at FROM gpm_app_profiles WHERE account_id=%s FOR UPDATE", (worker["sub"],))
+                snapshot = cur.fetchone()
+                require(snapshot and api._profile_from_row(snapshot) == original, "profile_changed")
+                cur.execute("SELECT data FROM gpm_app_orders WHERE order_id=%s FOR UPDATE", (case.number,))
+                current = cur.fetchone()
+                require(current and current[0]["status"] == "PROCESSED", "order_changed")
+                require(order_changes.revision(current[0]) == order_changes.revision(published), "terms_changed")
+            log("city.temporary", "start")
+            api._write_profile_in_connection(conn, worker["sub"], {**original, "cities": cities + ["Москва"]})
+            proxy = DeferredCommit(conn)
+
+            @contextmanager
+            def shared_connection():
+                yield proxy
+
+            with patch.object(api, "db_connection", shared_connection):
+                require(api.get_account_profile(worker)["cities"] == cities + ["Москва"], "temporary_city_missing")
+                log("city.temporary", "ok")
+                log("apply.long", "start")
+                result = api.apply_to_order_atomically(case.number, worker, terms_revision=order_changes.revision(published))
+                require(proxy.requested and result["status"] == "PENDING" and result["worker_id"] == worker["sub"], "application_failed")
+                log("apply.long", "ok")
+            log("city.restore", "start")
+            with conn.cursor() as cur:
+                cur.execute("UPDATE gpm_app_profiles SET data=%s::jsonb, updated_at=%s WHERE account_id=%s", (
+                    json.dumps(original, ensure_ascii=False), snapshot[1], worker["sub"]))
+                require(cur.rowcount == 1, "restore_failed")
+                cur.execute("SELECT data, updated_at FROM gpm_app_profiles WHERE account_id=%s", (worker["sub"],))
+                require(cur.fetchone() == snapshot, "restore_failed")
+            log("city.restore", "ok")
+            conn.commit()
+    with step("city.committed"):
+        require(api.get_account_profile(worker)["cities"] == cities, "original_cities_missing")
+        saved = assignment_confirmation.application_for(read_order(case.number), worker["sub"])
+        require(saved and saved["id"] == result["id"] and saved["status"] == "PENDING", "application_missing")
+    return result
+
+def assign(case, temporary_city=False):
+    preflight(case, temporary_city=temporary_city)
     with step("publish"):
         order = api.patch_order_atomically(case.number, {"status": "PROCESSED"}, actor=case.logist, integration=False)
         require(order["status"] == "PROCESSED", "publish_failed")
     applications = []
     for label, worker in zip(("short", "long"), case.workers):
         with step("apply." + label):
-            result = api.apply_to_order_atomically(case.number, worker, terms_revision=order_changes.revision(order))
+            if label == "long" and temporary_city:
+                result = apply_with_temporary_city(case, order)
+            else:
+                result = api.apply_to_order_atomically(case.number, worker, terms_revision=order_changes.revision(order))
             require(result["status"] == "PENDING" and result["worker_id"] == worker["sub"], "application_failed")
             applications.append(result["id"])
     for label, application in zip(("short", "long"), applications):
@@ -350,15 +424,69 @@ def run_phase(case, phase):
         raise StopCheck("unknown_phase")
 
 
+def validate_pair(case):
+    with step("pair.preflight"):
+        require(case.cards == ("8", "23273"), "unexpected_pair")
+        require(case.start > api.utc_now() + timedelta(hours=1), "schedule_too_close")
+        target = {"status": "PROCESSED", "city": "Москва", "national": "any"}
+        short, long = [api.get_account_profile(w) for w in case.workers]
+        require(api.worker_can_discover_order(target, short), "short_city_missing")
+        require(long.get("cities") == ["GPM QA 19af8c47"] and long.get("city") != "Москва", "original_cities_changed")
+        require(not api.worker_can_discover_order(target, long), "long_already_eligible")
+        require(api.worker_can_discover_order(target, {**long, "cities": long["cities"] + ["Москва"]}), "long_not_eligible")
+
+
+def simulate_approved_test(case):
+    """Only for this test. Never change OS time or the clock of the running web API."""
+    wait_for_leader(case, seconds=100)
+    with step("simulation.preflight"):
+        require(api.get_account_profile(case.workers[1])["cities"] == ["GPM QA 19af8c47"], "city_not_restored")
+        require(case.start > api.utc_now() + timedelta(hours=1), "schedule_too_close")
+        current = read_order(case.number)
+        require(current["status"] == "IN_PROCESS" and not current.get("worker_hours") and not current.get("worker_reviews"), "started_order")
+    for phase, hours in (("arrival", 0), ("short_exit", 1), ("long_exit", 5)):
+        log("simulation." + phase, "start")
+        with patch.object(api, "utc_now", return_value=case.start + timedelta(hours=hours)):
+            run_phase(case, phase)
+        log("simulation." + phase, "ok")
+    accept(case)
+
+
+def run_authorized_case(phase):
+    require(phase in ("check_number", "assign", "simulate"), "phase_rejected")
+    number = "008/26"
+    start = datetime.fromisoformat("2026-12-29T14:00:00+03:00")
+    with bounded_database(read_only=phase == "check_number"):
+        case = load_case(number, start)
+        if phase == "check_number":
+            validate_pair(case)
+            with step("order.number_free"):
+                require(read_order(number) is None, "number_taken")
+        elif phase == "assign":
+            validate_pair(case)
+            assign(case, temporary_city=True)
+        else:
+            require(case.cards == ("8", "23273"), "unexpected_pair")
+            simulate_approved_test(case)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--order", required=True)
-    parser.add_argument("--start", required=True, help="ISO 8601 with offset")
+    parser.add_argument("--approved-case", choices=("check_number", "assign", "simulate"))
+    parser.add_argument("--order")
+    parser.add_argument("--start", help="ISO 8601 with offset")
     parser.add_argument("--phase", choices=PHASES, default="inspect")
     parser.add_argument("--approve-write", action="store_true")
     args = parser.parse_args()
     try:
         log("scenario", "start")
+        if args.approved_case:
+            require(not args.order and not args.start and args.phase == "inspect", "unexpected_input")
+            require(args.approved_case == "check_number" or args.approve_write, "explicit_write_required")
+            run_authorized_case(args.approved_case)
+            log("scenario", "ok")
+            return 0
+        require(args.order and args.start, "missing_case_parameters")
         read_only = args.phase in ("inspect", "leader", "verify")
         require(read_only or args.approve_write, "explicit_write_required")
         with bounded_database(read_only):

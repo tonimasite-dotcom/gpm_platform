@@ -111,6 +111,47 @@ class TimedCrew(unittest.TestCase):
 class PostgresTimedCrew(TimedCrew):
     postgres = True
 
+    def temporary_case(self):
+        with self.db() as conn:
+            api._write_profile_in_connection(conn, "member", {"cities": ["GPM QA 19af8c47"], "phone": "+70000000002"})
+            order = api.read_order_in_connection(conn, self.case.number)
+            order["status"] = "PROCESSED"
+            api.write_order_in_connection(conn, order)
+            return order
+
+    def test_temporary_city_and_application_commit_together(self):
+        order = self.temporary_case()
+        with check.bounded_database():
+            check.apply_with_temporary_city(self.case, order)
+        self.assertEqual(api.get_account_profile(self.member)["cities"], ["GPM QA 19af8c47"])
+        self.assertEqual(len(check.read_order(self.case.number)["applications"]), 1)
+
+    def test_rollback_after_api_requests_commit(self):
+        order = self.temporary_case()
+        original = api.apply_to_order_atomically
+
+        def fail_after_write(*args, **kwargs):
+            original(*args, **kwargs)
+            raise TimeoutError()
+
+        with check.bounded_database(), patch.object(api, "apply_to_order_atomically", fail_after_write):
+            with self.assertRaises(TimeoutError):
+                check.apply_with_temporary_city(self.case, order)
+        self.assertEqual(api.get_account_profile(self.member)["cities"], ["GPM QA 19af8c47"])
+        self.assertFalse(check.read_order(self.case.number).get("applications"))
+
+    def test_temporary_city_scenario(self):
+        self.temporary_case()
+        with self.db() as conn:
+            api.write_order_in_connection(conn, self.order)
+        with check.bounded_database():
+            check.assign(self.case, temporary_city=True)
+            crew_leader_sync.sync(self.case.number, {"operation": "leader", "source_instance": api.CRM_SYNC_INSTANCE,
+                "sender_crm_id": "1", "leader": {"crm_worker_id": self.case.cards[0], "phone": "+70000000001"}})
+            check.simulate_approved_test(self.case)
+        self.assertEqual(api.get_account_profile(self.member)["cities"], ["GPM QA 19af8c47"])
+        self.assertEqual(check.read_order(self.case.number)["status"], "CONVERTED")
+
     def test_locked_worker_stops_with_a_bounded_wait(self):
         with api.db_connection() as blocker, blocker.cursor() as cursor:
             cursor.execute("SELECT account_id FROM gpm_app_accounts WHERE account_id=%s FOR UPDATE", ("member",))
