@@ -206,10 +206,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Начислено: 5 850 ₽'), findsOneWidget);
     await tap(tester, find.text('Неоцененная заявка'));
-    expect(find.text('Старший'), findsOneWidget);
-    expect(find.text('Второй исполнитель'), findsOneWidget);
-    expect(find.text('2 600 ₽'), findsOneWidget);
-    expect(find.text('3 250 ₽'), findsOneWidget);
+    for (final entry in {'2 600 ₽': 'Старший', '3 250 ₽': 'Второй исполнитель'}.entries) {
+      final amount = find.text(entry.key);
+      expect(amount, findsOneWidget);
+      final row = find.ancestor(of: amount, matching: find.byType(Row)).first;
+      expect(find.descendant(of: row, matching: find.text(entry.value)), findsOneWidget);
+    }
     expect(find.text('Итого: 5 850 ₽'), findsOneWidget);
   });
 
