@@ -1181,9 +1181,37 @@ class GpmApiService {
     if (!isApiMode) {
       _normalizeDemoCrmOrders();
     }
-    return _demoOrders
-        .map((order) => Map<String, dynamic>.from(order))
-        .toList();
+    return _demoOrders.map((order) {
+      final copy = Map<String, dynamic>.from(order);
+      if (!isApiMode && const {'DONE_PENDING', 'CONVERTED'}.contains(order['status'])) {
+        final amounts = {
+          for (final id in _assignedWorkerIds(order)) id: _demoOrderAmount(order, id),
+        };
+        copy['worker_accruals'] = amounts;
+        copy['worker_accrual'] = amounts[demoWorkerId];
+      }
+      return copy;
+    }).toList();
+  }
+
+  int _demoOrderAmount(Map<String, dynamic> order, String workerId) {
+    int number(dynamic value) => _intValue(value, fallback: 0);
+    final recorded = order['worker_hours'];
+    final worked = recorded is Map ? recorded[workerId] : null;
+    final hours = number(worked ?? order['hours']);
+    final minimum = number(order['min_time']);
+    final rate = [
+      number(order['price_per_hour']),
+      number(order['price_state']),
+      number(order['price_regular']),
+    ].firstWhere((value) => value > 0, orElse: () => 0);
+    if (rate > 0) {
+      return order['work_mode'] == 'shift' ? rate : rate * (hours > minimum ? hours : minimum);
+    }
+    final individual = number(order['individual_price']);
+    final budget = individual > 0 ? individual : number(order['legal_price']);
+    final slots = number(order['workers_count']);
+    return budget ~/ (slots > 0 ? slots : 1);
   }
 
   Future<void> _syncAppPublishedOrders() async {
@@ -2461,6 +2489,8 @@ class GpmApiService {
         ? null
         : workerApplications.first['status'];
     copy['is_assigned_to_worker'] = assignedWorkerIds.contains(workerId);
+    final amounts = copy.remove('worker_accruals');
+    if (amounts is Map) copy['worker_accrual'] = amounts[workerId];
     return copy;
   }
 

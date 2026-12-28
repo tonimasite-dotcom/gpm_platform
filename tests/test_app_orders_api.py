@@ -2267,6 +2267,39 @@ class ActiveApiTests(unittest.TestCase):
 
 
 class OrderAmountTests(unittest.TestCase):
+    def test_completed_order_accruals_match_finance_and_follow_role_scope(self):
+        order = {
+            "id": "test-order",
+            "status": "CONVERTED",
+            "hours": 4,
+            "min_time": 4,
+            "workers_count": 2,
+            "price_per_hour": 650,
+            "assigned_worker_ids": ["short", "long"],
+            "worker_hours": {"short": 1, "long": 5, "removed": 9},
+        }
+        amounts = {"short": 2600, "long": 3250}
+        logist = api.order_for_user(order, {"role": "logist", "sub": "logist"})
+        self.assertEqual(logist["worker_accruals"], amounts)
+        self.assertEqual(sum(logist["worker_accruals"].values()), 5850)
+        with patch.object(api, "list_orders", return_value=[order]), patch.object(
+            api, "get_account_profile", return_value={}
+        ):
+            for worker_id, amount in amounts.items():
+                worker = {"role": "worker", "sub": worker_id}
+                visible = api.order_for_user(order, worker)
+                self.assertEqual(visible["worker_accrual"], amount)
+                self.assertEqual(api.account_finance(worker)["available"], amount)
+                self.assertNotIn("worker_accruals", visible)
+        for actor in ({"role": "client"}, {"role": "worker", "sub": "removed"}):
+            visible = api.order_for_user(order, actor)
+            self.assertNotIn("worker_accruals", visible)
+            self.assertNotIn("worker_accrual", visible)
+        for actor in ({"role": "logist"}, {"role": "worker", "sub": "long"}):
+            visible = api.order_for_user({**order, "status": "DONE_PENDING"}, actor)
+            self.assertNotIn("worker_accruals", visible)
+            self.assertNotIn("worker_accrual", visible)
+
     def test_shift_rate_is_paid_once_per_worker_regardless_of_hours(self):
         order = {
             "work_mode": "shift",

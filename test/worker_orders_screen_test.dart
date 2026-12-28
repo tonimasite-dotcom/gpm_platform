@@ -184,6 +184,43 @@ void main() {
     }
   });
 
+  testWidgets('completed shift shows the same accrual in history and details', (
+    tester,
+  ) async {
+    dotenv.loadFromString(envString: 'GPM_APP_MODE=demo\n');
+    app.gpmApi = GpmApiService();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildGpmTheme(),
+        home: Scaffold(
+          body: OrdersList(
+            orders: const [
+              {
+                'id': 'shift',
+                'title': 'Завершенная заявка',
+                'status': 'CONVERTED',
+                'price_per_hour': 650,
+                'min_time': 4,
+                'hours': 4,
+                'worker_accrual': 3250,
+                'is_assigned_to_worker': true,
+              },
+            ],
+            emptyText: '',
+            onChanged: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Начислено: 3 250 ₽'), findsOneWidget);
+    expect(find.textContaining('Предполагаемый заработок'), findsNothing);
+    await tester.tap(find.text('Завершенная заявка'));
+    await tester.pumpAndSettle();
+    expect(find.text('Начислено: 3 250 ₽'), findsOneWidget);
+    expect(find.textContaining('Предполагаемый заработок'), findsNothing);
+  });
+
   testWidgets('all order statuses show rates before opening the order', (
     tester,
   ) async {

@@ -63,6 +63,16 @@ void main() {
     },
   );
 
+  test('completed orders never show the planned amount as an accrual', () {
+    final order = {'status': 'CONVERTED', 'price_per_hour': 650, 'hours': 4};
+    expect(workerPaymentLines(order), contains('Начисление уточняется'));
+    expect(workerPaymentLines({...order, 'worker_accrual': 0}), contains('Начислено: 0 ₽'));
+    expect(
+      workerPaymentLines({...order, 'worker_accrual': 2600}),
+      contains('Начислено: 2 600 ₽'),
+    );
+  });
+
   group('orderStatusText', () {
     test('maps every backend status code to a Russian label', () {
       expect(orderStatusText('NEW'), 'На модерации');

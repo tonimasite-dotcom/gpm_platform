@@ -180,6 +180,39 @@ void main() {
     });
   }
 
+  testWidgets('logist sees individual accruals and the total for completed work', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    api.order.addAll({
+      'status': 'CONVERTED',
+      'assigned_worker_ids': ['worker-1', 'worker-2'],
+      'workers_count': 2,
+      'worker_accruals': {'worker-1': 2600, 'worker-2': 3250},
+      'assigned_workers': [
+        {'id': 'worker-1', 'display_name': 'Старший'},
+        {'id': 'worker-2', 'display_name': 'Второй исполнитель'},
+      ],
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildGpmTheme(),
+        home: const Scaffold(body: LogistOrdersScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Начислено: 5 850 ₽'), findsOneWidget);
+    await tap(tester, find.text('Неоцененная заявка'));
+    expect(find.text('Старший'), findsOneWidget);
+    expect(find.text('Второй исполнитель'), findsOneWidget);
+    expect(find.text('2 600 ₽'), findsOneWidget);
+    expect(find.text('3 250 ₽'), findsOneWidget);
+    expect(find.text('Итого: 5 850 ₽'), findsOneWidget);
+  });
+
   testWidgets(
     'completed but unrated and appealed orders remain in separate queues',
     (tester) async {

@@ -2498,6 +2498,8 @@ def order_for_user(order: dict[str, Any], user: dict[str, Any]) -> dict[str, Any
     role = str(user.get("role") or "")
     visible = dict(order)
     visible.pop("source_payload", None)
+    visible.pop("worker_accrual", None)
+    visible.pop("worker_accruals", None)
     visible.pop(order_changes.STATE, None)
     visible.pop("terms_changed_at", None)
     changed_at = order_changes.changed_at(order)
@@ -2513,6 +2515,10 @@ def order_for_user(order: dict[str, Any], user: dict[str, Any]) -> dict[str, Any
         if isinstance(item, dict)
     ]
     visible["assigned_count"] = len(assigned)
+    if role == "logist" and order.get("status") == "CONVERTED":
+        visible["worker_accruals"] = {
+            worker_id: _order_amount(order, worker_id) for worker_id in assigned
+        }
     if role in {"client", "logist"}:
         visible["applications"] = [order_application_view(application) for application in applications]
         if "assigned_workers" in visible:
@@ -2537,6 +2543,8 @@ def order_for_user(order: dict[str, Any], user: dict[str, Any]) -> dict[str, Any
             else None
         )
         visible["is_assigned_to_worker"] = account_id in assigned
+        if account_id in assigned and order.get("status") == "CONVERTED":
+            visible["worker_accrual"] = _order_amount(order, account_id)
         visible["terms_revision"] = order_changes.revision(order)
         worker_notice = order_changes.notice(order, account_id)
         if worker_notice:

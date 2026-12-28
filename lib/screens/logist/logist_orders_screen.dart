@@ -495,6 +495,7 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
     final color = orderStatusColor(order['status']);
     final pendingCount = order['pending_applications_count'] ?? 0;
     final assignedCount = order['assigned_count'] ?? 0;
+    final accruals = _completedAccruals(order);
 
     return Card(
       shape: orderCardShape,
@@ -558,6 +559,16 @@ class _LogistOrderCardState extends State<LogistOrderCard> {
                   workerRateText(order),
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
+                if (accruals.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Начислено: ${formatOrderAmount(_totalAccrued(accruals))} ₽',
+                    style: const TextStyle(
+                      color: GpmColors.business,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 5),
                 OrderPublishedAtMarker(
                   createdAt: order['created_at'],
@@ -972,6 +983,7 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
     final status = orderStatusText(order['status']);
     final color = orderStatusColor(order['status']);
     final hasPendingRatings = unratedOrderWorkers(order).isNotEmpty;
+    final accruals = _completedAccruals(order);
     final isExternalOrder = gpmApi.isExternalOrder(order);
     final orderNumber =
         order['published_copy_id'] ?? order['external_order_id'] ?? order['id'];
@@ -1050,6 +1062,10 @@ class _LogistOrderDetailsScreenState extends State<LogistOrderDetailsScreen> {
             const SizedBox(height: 8),
             const SizedBox(height: 8),
             _StatusPill(text: status, color: color),
+            if (accruals.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _AccrualSummary(order: order, amounts: accruals),
+            ],
             const SizedBox(height: 20),
             if (order['moderation_parent_id'] == null)
               OrderAttendancePanel(orderId: order['id'].toString()),
@@ -1481,6 +1497,81 @@ class _ApplicationCard extends StatelessWidget {
                 ],
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Map<String, int> _completedAccruals(Map<String, dynamic> order) {
+  final amounts = order['worker_accruals'];
+  if (order['status'] != 'CONVERTED' || amounts is! Map) return const {};
+  return {
+    for (final entry in amounts.entries)
+      if (entry.value is int) entry.key.toString(): entry.value as int,
+  };
+}
+
+int _totalAccrued(Map<String, int> amounts) =>
+    amounts.values.fold(0, (total, amount) => total + amount);
+
+class _AccrualSummary extends StatelessWidget {
+  final Map<String, dynamic> order;
+  final Map<String, int> amounts;
+
+  const _AccrualSummary({required this.order, required this.amounts});
+
+  @override
+  Widget build(BuildContext context) {
+    final names = <String, String>{};
+    for (final application in (order['applications'] as List? ?? const []).whereType<Map>()) {
+      final name = application['worker_name']?.toString().trim() ?? '';
+      if (name.isNotEmpty) names[application['worker_id'].toString()] = name;
+    }
+    for (final worker in (order['assigned_workers'] as List? ?? const []).whereType<Map>()) {
+      final name = (worker['display_name'] ?? worker['full_name'])?.toString().trim() ?? '';
+      if (name.isNotEmpty) names[worker['id'].toString()] = name;
+    }
+    final rows = amounts.entries.toList();
+    return Card(
+      shape: orderCardShape,
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Начисления исполнителям',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            for (var index = 0; index < rows.length; index++)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(names[rows[index].key] ?? 'Исполнитель ${index + 1}'),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      '${formatOrderAmount(rows[index].value)} ₽',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
+            const Divider(height: 20),
+            Text(
+              'Итого: ${formatOrderAmount(_totalAccrued(amounts))} ₽',
+              style: const TextStyle(
+                color: GpmColors.business,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ],
         ),
       ),
