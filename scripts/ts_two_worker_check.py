@@ -118,9 +118,11 @@ def check_identity(case, order):
     require(api.crm_sync_snapshot(order)["order_id"] == case.number, "wrong_ts_order")
     require(order.get("logist_account_id") == case.logist["sub"], "wrong_logist")
     require(order.get("description") == MARKER + case.number + ".", "wrong_test_marker")
+    require(order.get("address") == "Москва, Тестовая улица, " + str(order.get("address_number")), "wrong_test_address")
+    require(str(order.get("address_number")).isdigit(), "wrong_address_number")
     require(api.parse_db_datetime(order["scheduled_at"]) == case.start, "schedule_changed")
     require(order.get("workers_count") == 2 and order.get("min_time") == 4, "wrong_terms")
-    require(order.get("attendance_policy") == "crew_geo_v1", "crew_qr_disabled")
+    require(order.get("hours") == 4, "wrong_duration")
     require(order.get("work_mode") == "rate" and order.get("price_per_hour") == 650, "wrong_rate")
     require(api.order_city_identity(order) == api.normalized_city_identity("Москва"), "wrong_city")
     require(not order.get("publication_review_hold") and not order.get("pending_moderation_id"), "moderation_pending")
@@ -146,7 +148,7 @@ def preflight(case):
 
 
 def assign(case):
-    # Never leave a temporary city in a worker profile, even on forced termination.
+    # Eligibility is checked before any write. This scenario never edits worker profiles.
     preflight(case)
     with step("publish"):
         order = api.patch_order_atomically(case.number, {"status": "PROCESSED"}, actor=case.logist, integration=False)
@@ -191,11 +193,11 @@ def wait_for_leader(case, seconds=150):
             order = read_order(case.number)
             require_confirmed(case, order)
             require(order["status"] == "IN_PROCESS", "wrong_order_phase")
-            require(not order.get("crew_leader_sync_blocked"), "ts_leader_blocked")
-            if order.get("crew_leader_sync_managed") and str(order.get("crew_crm_leader_id")) == case.cards[0]:
+            if order.get("crew_leader_sync_managed") and not order.get("crew_leader_sync_blocked") and str(order.get("crew_crm_leader_id")) == case.cards[0]:
                 require(order.get("crew_leader_account_id") == case.workers[0]["sub"], "wrong_leader")
+                require(crew_storage.protected(order), "crew_qr_disabled")
                 return
-        log("leader", "waiting")
+        log("leader", "waiting", reason="ts_leader_pending" if not order.get("crew_leader_sync_blocked") else "ts_leader_blocked")
         time.sleep(min(10, max(0, deadline - time.monotonic())))
     log("leader", "failed", reason="ts_leader_timeout")
     raise StopCheck("ts_leader_timeout")
@@ -208,6 +210,7 @@ def mark(case, action, group):
         require_confirmed(case, order)
         require(order["status"] == "IN_PROCESS" and not order.get("crew_leader_sync_blocked"), "shift_not_open")
         require(order.get("crew_leader_account_id") == short["sub"], "wrong_leader")
+        require(crew_storage.protected(order), "crew_qr_disabled")
         require(str(order.get("crew_crm_leader_id")) == case.cards[0] and order.get("crew_leader_sync_managed"), "ts_leader_missing")
         with feed._read_only() as conn:
             rows = [api._read_attendance_in_connection(conn, case.number, w["sub"]) for w in case.workers]
@@ -309,9 +312,11 @@ def load_case(number, start):
             logist = crew_storage.one(conn, "SELECT account_id AS sub, role, username FROM gpm_app_accounts WHERE account_id=? AND role='logist' AND is_active=TRUE", (owner["account_id"],))
             require(logist, "logist_missing")
             workers, cards = [], []
+            require(api.logist_admin.is_admin(1), "wrong_sender_role")
             for old_number, status in (("005/26", "CONVERTED"), ("004/26", "IN_PROCESS")):
                 old = api.read_order_in_connection(conn, old_number)
                 require(old and old["status"] == status and old["logist_account_id"] == logist["sub"], "wrong_reference")
+                require(str(old.get("description", "")).startswith("Тест TS и GPM."), "reference_not_test")
                 require(api.crm_sync_snapshot(old)["order_id"] == old_number and len(old["assigned_worker_ids"]) == 1, "reference_changed")
                 worker = crew_storage.one(conn, """
                     SELECT a.account_id AS sub, a.username, a.role, l.crm_worker_id
