@@ -23,6 +23,13 @@ String workerRateText(Map<String, dynamic> order) {
   return rate > 0 ? 'Ставка: $rate ₽/$unit' : 'Ставка не указана';
 }
 
+String formatOrderAmount(int value) {
+  return value.toString().replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+    (_) => ' ',
+  );
+}
+
 /// Payment per performer. Legacy orders with only a total budget are split
 /// across the requested worker slots, just as the backend accrual does.
 List<String> workerPaymentLines(Map<String, dynamic> order) {
@@ -31,6 +38,18 @@ List<String> workerPaymentLines(Map<String, dynamic> order) {
   final minimum = number(order['min_time']);
   final planned = number(order['hours']);
   final hours = planned > minimum ? planned : minimum;
+  if (order['status'] == 'CONVERTED') {
+    final amount = int.tryParse(order['worker_accrual']?.toString() ?? '');
+    return [
+      workerRateText(order),
+      if (amount == null)
+        'Начисление уточняется'
+      else
+        'Начислено: ${formatOrderAmount(amount)} ₽',
+      if (minimum > 0 && order['work_mode'] != 'shift')
+        'Минимальное оплачиваемое время: ${hoursText(minimum)}',
+    ];
+  }
   if (rate > 0) {
     if (order['work_mode'] == 'shift') {
       return [workerRateText(order), 'Предполагаемый заработок: $rate ₽'];

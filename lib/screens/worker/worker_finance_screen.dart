@@ -4,6 +4,7 @@ import '../../main.dart' show gpmApi;
 import '../../services/gpm_api_service.dart';
 import '../../help/help_topics.dart';
 import '../../theme/gpm_theme.dart';
+import '../../utils/order_display.dart';
 import '../../widgets/context_help.dart';
 
 class WorkerFinanceScreen extends StatefulWidget {
@@ -36,7 +37,7 @@ class _WorkerFinanceScreenState extends State<WorkerFinanceScreen> {
           (order) => {
             'id': 'demo-${order['id']}',
             'title': order['title'] ?? 'Выполненный заказ',
-            'amount': _orderAmount(order),
+            'amount': _asInt(order['worker_accrual']),
             'status': order['status'] == 'CONVERTED' ? 'available' : 'pending',
             'date': order['scheduled_at'] ?? order['created_at'],
           },
@@ -138,7 +139,7 @@ class _WorkerFinanceScreenState extends State<WorkerFinanceScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              '${_formatMoney(_asInt(data['available']))} ₽',
+                              '${formatOrderAmount(_asInt(data['available']))} ₽',
                               textAlign: TextAlign.right,
                               style: const TextStyle(
                                 color: GpmColors.black,
@@ -154,12 +155,12 @@ class _WorkerFinanceScreenState extends State<WorkerFinanceScreen> {
                     const SizedBox(height: 10),
                     _BreakdownRow(
                       label: 'На подтверждении',
-                      value: '${_formatMoney(pendingAmount)} ₽',
+                      value: '${formatOrderAmount(pendingAmount)} ₽',
                     ),
                     const SizedBox(height: 6),
                     _BreakdownRow(
                       label: 'Всего заработано',
-                      value: '${_formatMoney(totalEarned)} ₽',
+                      value: '${formatOrderAmount(totalEarned)} ₽',
                     ),
                     const SizedBox(height: 6),
                     _BreakdownRow(
@@ -251,7 +252,7 @@ class _TransactionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final available = transaction['status'] == 'available';
-    final value = '+${_formatMoney(_asInt(transaction['amount']))} ₽';
+    final value = '+${formatOrderAmount(_asInt(transaction['amount']))} ₽';
     final subtitle = Text(available ? 'Доступно к выводу' : 'На подтверждении');
     final amount = Text(
       value,
@@ -287,37 +288,8 @@ class _TransactionTile extends StatelessWidget {
   }
 }
 
-int _orderAmount(Map<String, dynamic> order) {
-  // Shift rates are paid once per performer. Hourly rates guarantee the
-  // minimum payable time; legacy total budgets are shared between worker slots.
-  final statedHours = _asInt(order['hours']);
-  final minimumHours = _asInt(order['min_time']);
-  final hours = statedHours > minimumHours ? statedHours : minimumHours;
-  final hourlyRate = _asInt(order['price_per_hour']);
-  final stateRate = _asInt(order['price_state']);
-  var rate = hourlyRate;
-  if (rate == 0) rate = stateRate;
-  if (rate == 0) rate = _asInt(order['price_regular']);
-  if (rate > 0) return order['work_mode'] == 'shift' ? rate : rate * hours;
-
-  final totalBudget = _asInt(order['individual_price']) != 0
-      ? _asInt(order['individual_price'])
-      : _asInt(order['legal_price']);
-  final workersCount = _asInt(order['workers_count']) > 0
-      ? _asInt(order['workers_count'])
-      : 1;
-  return totalBudget ~/ workersCount;
-}
-
 int _asInt(dynamic value) {
   if (value is int) return value;
   if (value is num) return value.round();
   return int.tryParse(value?.toString() ?? '') ?? 0;
-}
-
-String _formatMoney(int value) {
-  return value.toString().replaceAllMapped(
-    RegExp(r'\B(?=(\d{3})+(?!\d))'),
-    (_) => ' ',
-  );
 }

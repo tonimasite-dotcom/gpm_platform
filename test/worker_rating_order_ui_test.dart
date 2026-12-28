@@ -180,6 +180,41 @@ void main() {
     });
   }
 
+  testWidgets('logist sees individual accruals and the total for completed work', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    api.order.addAll({
+      'status': 'CONVERTED',
+      'assigned_worker_ids': ['worker-1', 'worker-2'],
+      'workers_count': 2,
+      'worker_accruals': {'worker-1': 2600, 'worker-2': 3250},
+      'assigned_workers': [
+        {'id': 'worker-1', 'display_name': 'Старший'},
+        {'id': 'worker-2', 'display_name': 'Второй исполнитель'},
+      ],
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildGpmTheme(),
+        home: const Scaffold(body: LogistOrdersScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Начислено: 5 850 ₽'), findsOneWidget);
+    await tap(tester, find.text('Неоцененная заявка'));
+    for (final entry in {'2 600 ₽': 'Старший', '3 250 ₽': 'Второй исполнитель'}.entries) {
+      final amount = find.text(entry.key);
+      expect(amount, findsOneWidget);
+      final row = find.ancestor(of: amount, matching: find.byType(Row)).first;
+      expect(find.descendant(of: row, matching: find.text(entry.value)), findsOneWidget);
+    }
+    expect(find.text('Итого: 5 850 ₽'), findsOneWidget);
+  });
+
   testWidgets(
     'completed but unrated and appealed orders remain in separate queues',
     (tester) async {
