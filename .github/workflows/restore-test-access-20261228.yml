@@ -1,0 +1,217 @@
+name: Restore access for one test worker
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: production
+  cancel-in-progress: false
+jobs:
+  restore:
+    if: >-
+      github.repository == 'tonimasite-dotcom/gpm_platform' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'tonimasite-dotcom' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 5
+    steps:
+      - name: Confirm the approved backup and source revision
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52249548539" | python3 -c '
+          import datetime, json, sys
+          run = json.load(sys.stdin)
+          assert run["head_sha"] == "56e254d86f02c39c7f1f60976dd74e6679cc030a" and run["head_branch"] == "main"
+          assert run["name"] == "Backup production" and run["path"] == ".github/workflows/backup-production.yml"
+          assert run["conclusion"] == "success" and run["run_attempt"] == 1
+          elapsed = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(run["updated_at"].replace("Z","+00:00"))
+          assert datetime.timedelta() <= elapsed < datetime.timedelta(hours=2)
+          '
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.parents[0].sha')" = "56e254d86f02c39c7f1f60976dd74e6679cc030a"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.files | length')" = "1"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.files[0].filename')" = ".github/workflows/restore-test-access-20261228.yml"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/deploy-production.yml?ref=$GITHUB_SHA" --jq .content | base64 -d | awk '$1=="BACKEND_HOST:" {print $2}')" = "46.149.71.147"
+      - name: Verify the single assignment and replace its credential
+        shell: bash
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/gpm-reset.key"
+          hosts="$RUNNER_TEMP/gpm-reset.hosts"
+          errors="$RUNNER_TEMP/gpm-reset.err"
+          trap 'rm -f -- "$key" "$hosts" "$errors"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh-keygen -F 46.149.71.147 -f "$hosts" >/dev/null
+          if ! timeout 100s ssh -T -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" -o UpdateHostKeys=no \
+              -o ConnectTimeout=10 -o ServerAliveInterval=10 -o ServerAliveCountMax=2 \
+              -o ClearAllForwardings=yes root@46.149.71.147 'bash -se' \
+              >"$RUNNER_TEMP/login.enc" 2>"$errors" <<'BACK'
+          set -euo pipefail
+          test "$(echo "$SSH_CONNECTION" | cut -d " " -f3)" = 46.149.71.147
+          cd /opt/gpm/gpm_platform
+          test "$(pwd -P)" = /opt/gpm/gpm_platform
+          test "$(git remote get-url origin)" = https://github.com/tonimasite-dotcom/gpm_platform.git
+          systemctl is-active --quiet gpm-app-api.service
+          set -a
+          . /root/gpm-app-env
+          set +a
+          .venv/bin/python -B - <<'PY'
+          import base64
+          import datetime
+          import json
+          import os
+          from pathlib import Path
+          import secrets
+          import subprocess
+          import sys
+          
+          def require(condition):
+              if not condition:
+                  raise ValueError("guard")
+          
+          def seal(message):
+              pub = base64.b64decode("MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA8fut6Dc6cT3YPA+Mgdw/EqLs6wm11Vlv7Zh8vOtMf+sQNPLpGC/xInFUD3pGjCvklDyWNffdaJKdC0TidnN6mVhS5r4RAQxkhdiZ/gOvZmaDpVsAmXkJos+7/5WJ5naHvJHlKgEQOO5H1vMtfsb6d0ljlZP6tydXvpVdGh7uvc/Ux0t9rt3g21G7ATXSXnrTUB+yszp7RD/QHvdCPxhGJqYrkp+gzb9ziJEf7zj6Oas/ZblbXprgOanHDI9F0UwWlj0J+YK0OwO/P74G89t/XbMTqRgJdHLEJa1bKXVxkgQCtQSGoFgfY+Qvghci3Vp9CBawTGHaouQX1y8Y9pIJ3MuaeNi85mjzRs68QoMIp2xIKuBMB/3p1eql4EAnlNP8AbcBD7POoVOlyluhzSQdgaW196foB1nWx7fEJXBLDd6D3jjMxgABiDVI1SWD86akGQE2x34ETuUKNXSNIFylJYeo+lZrxB5AIgqUP3KKjYd4u1kxC1VxQxfKJrraOaeMEWXqcUrsqQpElWWJ/O8HFKs2L9mSlSkTtY7ZRUNhnv71yKYr1DP5wYee27NSRLQqVb2OJAQcWgoCBXmu4y3QAxb67EslZ2ZnEHEuW3wDQofgW+04T3CzXuLwcOCSYd0tI5VC6GIZLOshGsBK2lC2o6Yi00V50Gyb44aWTj61M00CAwEAAQ==", validate=True)
+              require(len(message) <= 446)
+              fd = os.memfd_create("one-use-recipient")
+              try:
+                  require(os.write(fd, pub) == len(pub))
+                  os.lseek(fd, 0, os.SEEK_SET)
+                  cipher = subprocess.run(
+                      ["/usr/bin/openssl", "pkeyutl", "-encrypt", "-pubin", "-keyform", "DER",
+                       "-inkey", "/proc/self/fd/" + str(fd), "-pkeyopt", "rsa_padding_mode:oaep",
+                       "-pkeyopt", "rsa_oaep_md:sha256", "-pkeyopt", "rsa_mgf1_md:sha256"],
+                      pass_fds=(fd,), input=message, capture_output=True, timeout=8, check=True
+                  ).stdout
+              finally:
+                  os.close(fd)
+              require(len(cipher) == 512)
+              return cipher
+          
+          def execute():
+              root = Path("/opt/gpm/gpm_platform")
+              require(Path.cwd() == root and root.resolve() == root)
+              require(os.environ["SSH_CONNECTION"].split()[2] == "46.149.71.147")
+              require(os.environ["GPM_APP_ENV"] == "production")
+              def git(*args):
+                  return subprocess.check_output(["git", *args], text=True, timeout=5).strip()
+              require(git("remote", "get-url", "origin") == "https://github.com/tonimasite-dotcom/gpm_platform.git")
+              require(git("hash-object", "app/app_orders_api.py") == "7d18057ee25edc3075fd0ab699028cc944570434")
+              from app import app_orders_api as api, crm_logist_ids, crm_approved_workers_pilot as feed
+              require(api.is_production_environment() and api.is_postgres_enabled())
+              require(api.CRM_SYNC_INSTANCE == "https://ts.workstaffcrm.ru")
+              require(api.TABLE_NAME == "gpm_app_orders" and api.ACCOUNTS_TABLE_NAME == "gpm_app_accounts")
+              require(api.AUDIT_TABLE_NAME == "gpm_app_audit_log")
+              order_no = "004/26"
+              event = "test_worker_password_reset"
+              ticket = "gpm-004-26-20261228"
+              with api.db_connection() as conn:
+                  conn.set_session(isolation_level="SERIALIZABLE", autocommit=False)
+                  with conn.cursor() as cur:
+                      cur.execute("SET LOCAL lock_timeout='3s'")
+                      cur.execute("SET LOCAL statement_timeout='10s'")
+                      cur.execute("SET LOCAL idle_in_transaction_session_timeout='25s'")
+                      cur.execute("SELECT data FROM gpm_app_orders WHERE order_id=%s", (order_no,))
+                      orders = cur.fetchall()
+                      require(len(orders) == 1)
+                      order = orders[0][0]
+                      owner = crm_logist_ids.resolve(conn, 1)
+                      require(order["id"] == order["external_order_id"] == order_no)
+                      require(order["source_system"] == "workstaff" and order["source_instance"] == api.CRM_SYNC_INSTANCE)
+                      require(order["logist_account_id"] == owner["account_id"] and owner["crm_logist_id"] == 1)
+                      require(order["description"] == "Тест TS и GPM. Проверка выхода " + order_no + ".")
+                      require(api.parse_db_datetime(order["scheduled_at"]).isoformat() == "2026-12-30T11:00:00+00:00")
+                      require(order["status"] == "IN_PROCESS" and not order.get("moderation_parent_id"))
+                      require(len(order["assigned_worker_ids"]) == 1)
+                      target = str(order["assigned_worker_ids"][0])
+                      require(bool(target))
+                      cur.execute("""
+                          SELECT a.account_id, a.username, a.username_normalized, a.role,
+                                 a.is_active, a.token_version, l.crm_worker_id
+                          FROM gpm_app_accounts a JOIN gpm_app_crm_worker_links l
+                            ON l.worker_account_id = a.account_id
+                          WHERE a.account_id = %s AND l.source_instance = %s
+                          FOR UPDATE OF a
+                      """, (target, api.CRM_SYNC_INSTANCE))
+                      matches = cur.fetchall()
+                      require(len(matches) == 1)
+                      uid, login, normalized, role, active, version, card = matches[0]
+                      require(str(uid) == target and role == "worker" and active is True and str(card) == "23273")
+                      require(login == login.strip() and normalized == api.normalize_username(login) and bool(normalized))
+                      require(not any(c in login for c in "\r\n\0"))
+                      require(feed._verification_statuses(conn, target).get("identity", {}).get("status") == "verified")
+                      cur.execute("SELECT COUNT(*) FROM gpm_app_audit_log WHERE event_type=%s AND details->>'ticket'=%s", (event,ticket))
+                      require(cur.fetchone()[0] == 0)
+                      password = secrets.token_urlsafe(27)
+                      api.validate_new_password(password, login)
+                      digest = api.hash_password(password)
+                      require(api.verify_password(password, digest))
+                      message = json.dumps({"order":order_no, "role":role, "login":login, "password":password},
+                                           ensure_ascii=False, separators=(",",":")).encode("utf-8")
+                      envelope = seal(message)
+                      cur.execute("""
+                          UPDATE gpm_app_accounts SET password_hash = %s, token_version = token_version + 1,
+                              failed_login_count = 0, locked_until = NULL, updated_at = NOW()
+                          WHERE account_id = %s AND role = 'worker' AND is_active = TRUE AND token_version = %s
+                          RETURNING account_id, token_version
+                      """, (digest, target, version))
+                      result = cur.fetchall()
+                      require(len(result) == 1 and str(result[0][0]) == target and result[0][1] == version + 1)
+                      api.record_audit_event_in_connection(
+                          conn, event_type=event, outcome="success", target_type="account", target_id=target,
+                          details={"ticket":ticket, "source":"owner_authorized_test", "session_version_changed":True}
+                      )
+                      row = api._fetch_account_for_login(conn, login)
+                      require(str(row[0]) == target and row[3] == "worker" and row[4] and row[7] == version + 1)
+                      require(row[5] == 0 and row[6] is None and api.verify_password(password, row[2]))
+                  conn.commit()
+              with api.db_connection() as conn:
+                  conn.set_session(readonly=True)
+                  with conn.cursor() as cur:
+                      cur.execute("SET LOCAL statement_timeout='8s'")
+                      cur.execute("SELECT password_hash, token_version FROM gpm_app_accounts WHERE account_id=%s AND role='worker' AND is_active", (target,))
+                      saved = cur.fetchone()
+                      require(saved[1] == version + 1 and api.verify_password(password, saved[0]))
+              sys.stdout.buffer.write(envelope)
+              sys.stdout.buffer.flush()
+          
+          try:
+              execute()
+          except Exception as failure:
+              frames = []
+              trace = failure.__traceback__
+              while trace:
+                  if trace.tb_frame.f_code.co_filename == "<stdin>":
+                      frames.append(trace.tb_lineno)
+                  trace = trace.tb_next
+              print("GPM check stopped at line", frames[-1] if frames else 0, file=sys.stderr)
+              sys.exit(1)
+          PY
+          BACK
+          then
+            grep -E '^GPM check stopped at line [0-9]{1,3}$' "$errors" || echo 'Remote operation stopped'
+            exit 1
+          fi
+          test "$(wc -c < "$RUNNER_TEMP/login.enc")" -eq 512
+          echo 'One test credential verified. Encrypted delivery ready.'
+      - name: Save only the sealed file
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gpm-test-login-encrypted-${{ github.run_id }}
+          path: ${{ runner.temp }}/login.enc
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
