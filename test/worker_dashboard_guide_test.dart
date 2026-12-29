@@ -102,7 +102,9 @@ void main() {
     await tester.tap(find.text('Профиль'));
     await tester.pumpAndSettle();
     expect(header, findsOneWidget);
-    expect(find.text('Отметить смену'), findsOneWidget);
+    expect(find.text('Заполнить профиль'), findsOneWidget);
+    expect(find.text('Отметить смену'), findsNothing);
+    expect(find.text('Далее'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
   });
