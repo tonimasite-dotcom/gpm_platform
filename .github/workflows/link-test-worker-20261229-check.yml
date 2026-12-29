@@ -28,15 +28,16 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/52515353092" | python3 -c '
           import datetime, json, sys
           run = json.load(sys.stdin)
-          assert run["head_sha"] == "0775b5d448e41759e10a488c786b282a7b94c1b1" and run["head_branch"] == "main"
+          assert run["head_sha"] == "35b9194917d8d3576a67c4b1b91c49cd2c6fb039" and run["head_branch"] == "main"
           assert run["name"] == "Backup production" and run["path"] == ".github/workflows/backup-production.yml"
           assert run["conclusion"] == "success" and run["run_attempt"] == 1
           elapsed = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(run["updated_at"].replace("Z","+00:00"))
           assert datetime.timedelta() <= elapsed < datetime.timedelta(hours=2)
           '
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.parents[0].sha')" = "0775b5d448e41759e10a488c786b282a7b94c1b1"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/compare/0775b5d448e41759e10a488c786b282a7b94c1b1...0775b5d448e41759e10a488c786b282a7b94c1b1" --jq '.files | length')" = "0"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.parents[0].sha')" = "f778631a502936743c74d9b5f356c6d53216beae"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/compare/35b9194917d8d3576a67c4b1b91c49cd2c6fb039...0775b5d448e41759e10a488c786b282a7b94c1b1" --jq '.files | length')" = "0"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/compare/0775b5d448e41759e10a488c786b282a7b94c1b1...$GITHUB_SHA" --jq '.files | length')" = "1"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.files | length')" = "1"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.files[0].filename')" = ".github/workflows/link-test-worker-20261229-check.yml"
           test "$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/deploy-production.yml?ref=$GITHUB_SHA" --jq .content | base64 -d | awk '$1=="BACKEND_HOST:" {print $2}')" = "46.149.71.147"
