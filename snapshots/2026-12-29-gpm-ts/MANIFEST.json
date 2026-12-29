@@ -1,0 +1,100 @@
+{
+  "format": "gpm-handoff-v1",
+  "date": "2026-12-29",
+  "repository": "tonimasite-dotcom/gpm_platform",
+  "branch": "snapshot/2026-12-29-gpm-ts",
+  "base_main": "98aeabd506818bb53a7278eb7b3d4a408b073ee4",
+  "production_commit": "8d4ab7cc015b82477bd7412924f5616ab86da5ea",
+  "production_tree": "c4e0654c56d2f1a6831f07067b56f70729da0f9a",
+  "base_file_count": 773,
+  "expected_total_files": 790,
+  "source_branch": "work/ts-two-workers-timed-20261228",
+  "source_commit": "69e58cfb61547deafdd912f2b0f4a634cef2779f",
+  "materials": [
+    {
+      "path": "snapshots/2026-12-29-gpm-ts/working-code/integrations/workstaff-test-crm/accepted-shift/GpmAcceptedShift.php",
+      "original": "integrations/workstaff-test-crm/accepted-shift/GpmAcceptedShift.php",
+      "blob_sha": "ee8aabd1fe4983eaee2d9ca368346bf73c7b8741",
+      "bytes": 8421
+    },
+    {
+      "path": "snapshots/2026-12-29-gpm-ts/working-code/integrations/workstaff-test-crm/accepted-shift/ts-hooks.patch",
+      "original": "integrations/workstaff-test-crm/accepted-shift/ts-hooks.patch",
+      "blob_sha": "ba583b31e72d189e7eb136bd946b2ff92e1e9bf9",
+      "bytes": 7814
+    },
+    {
+      "path": "snapshots/2026-12-29-gpm-ts/working-code/plans/ts-two-workers/README.md",
+      "original": "plans/ts-two-workers/README.md",
+      "blob_sha": "9d776c8b205ae61b3f841d469eff44286a8da2d3",
+      "bytes": 6636
+    },
+    {
+      "path": "snapshots/2026-12-29-gpm-ts/working-code/plans/ts-two-workers/dispatch.yml.example",
+      "original": "plans/ts-two-workers/dispatch.yml.example",
+      "blob_sha": "6b07390c18a877d01939c3189386141b448ced53",
+      "bytes": 5622
+    },
+    {
+      "path": "snapshots/2026-12-29-gpm-ts/working-code/scripts/ts_two_worker_check.py",
+      "original": "scripts/ts_two_worker_check.py",
+      "blob_sha": "a3ff263455adc2d0a9322a084f593a991b69d670",
+      "bytes": 26426
+    },
+    {
+      "path": "snapshots/2026-12-29-gpm-ts/working-code/tests/test_ts_crew_minimum.py",
+      "original": "tests/test_ts_crew_minimum.py",
+      "blob_sha": "248ce7139885bd42a8aae807e9189750bb2927fe",
+      "bytes": 4038
+    },
+    {
+      "path": "snapshots/2026-12-29-gpm-ts/working-code/tests/test_ts_two_worker_check.py",
+      "original": "tests/test_ts_two_worker_check.py",
+      "blob_sha": "4675e38ae3e9a780f8bd9a128793724d46005413",
+      "bytes": 9639
+    },
+    {
+      "path": "snapshots/2026-12-29-gpm-ts/working-code/snapshots/2026-12-27-ts-accepted-shift/CONTINUE_PROJECT_PROMPT.md",
+      "original": "snapshots/2026-12-27-ts-accepted-shift/CONTINUE_PROJECT_PROMPT.md",
+      "blob_sha": "9731ab4ff1e74be7bcd6fbf7b91b527da000b86e",
+      "bytes": 1140
+    },
+    {
+      "path": "snapshots/2026-12-29-gpm-ts/working-code/snapshots/2026-12-27-ts-accepted-shift/PROJECT_HANDOFF.md",
+      "original": "snapshots/2026-12-27-ts-accepted-shift/PROJECT_HANDOFF.md",
+      "blob_sha": "688b8127908aba6866c2055020ba78d6d75fd950",
+      "bytes": 5398
+    },
+    {
+      "path": "snapshots/2026-12-29-gpm-ts/working-code/snapshots/2026-12-27-ts-two-shifts/CONTINUE_PROJECT_PROMPT.md",
+      "original": "snapshots/2026-12-27-ts-two-shifts/CONTINUE_PROJECT_PROMPT.md",
+      "blob_sha": "361551f3413fb6801e2db26d5a5dfbc2f23b111f",
+      "bytes": 865
+    },
+    {
+      "path": "snapshots/2026-12-29-gpm-ts/working-code/snapshots/2026-12-27-ts-two-shifts/PROJECT_HANDOFF.md",
+      "original": "snapshots/2026-12-27-ts-two-shifts/PROJECT_HANDOFF.md",
+      "blob_sha": "87e0217d34cac9bcbb46c9237bc9356bf4e1e824",
+      "bytes": 4662
+    }
+  ],
+  "documents": [
+    "PROMPT-FOR-CODEX.md",
+    "snapshots/2026-12-29-gpm-ts/PROJECT_HANDOFF.md",
+    "snapshots/2026-12-29-gpm-ts/BACKLOG-32.md",
+    "snapshots/2026-12-29-gpm-ts/QA.md",
+    "snapshots/2026-12-29-gpm-ts/VERSIONS.md"
+  ],
+  "manifest": "snapshots/2026-12-29-gpm-ts/MANIFEST.json",
+  "previous_snapshots": [
+    "7e570cb04fa430a007e96cf77907ed0917fceef1",
+    "4abba4e7192962ce68e4a4ac6b250ebe9b8a56e7"
+  ],
+  "checks": {
+    "app_ci": 52480524880,
+    "production_deploy": 52294129306,
+    "backup": 52515353092,
+    "demo": 52521155907
+  },
+  "verification": "Сверить дерево исходного коммита с корнем снимка за вычетом добавленных путей. Проверить идентификаторы Git и размеры материалов, затем сравнить полученные документы с опубликованными версиями."
+}

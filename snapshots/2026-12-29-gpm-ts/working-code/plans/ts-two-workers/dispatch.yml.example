@@ -1,0 +1,131 @@
+# Template only. Activate separately for the approved test in a reviewed commit.
+name: GPM TS two-worker check
+on:
+  workflow_dispatch:
+    inputs:
+      order:
+        description: New TS test order
+        required: true
+        type: string
+      start:
+        description: Scheduled start, ISO 8601 with offset
+        required: true
+        type: string
+      phase:
+        description: One phase only
+        type: choice
+        required: true
+        options: [inspect, assign, leader, arrival, short_exit, long_exit, accept, verify]
+        default: inspect
+      approve_write:
+        description: Owner approval for the selected write phase
+        type: boolean
+        default: false
+      backup_run:
+        description: Verified GPM backup run for a write phase
+        type: string
+        required: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: production
+  cancel-in-progress: false
+jobs:
+  check:
+    if: >-
+      github.repository == 'tonimasite-dotcom/gpm_platform' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'tonimasite-dotcom' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 5
+    steps:
+      - name: Validate phase, input and backup
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORDER: ${{ inputs.order }}
+          START: ${{ inputs.start }}
+          PHASE: ${{ inputs.phase }}
+          APPROVE: ${{ inputs.approve_write }}
+          BACKUP: ${{ inputs.backup_run }}
+        run: |
+          set -euo pipefail
+          echo "step=inputs event=start"
+          [[ $ORDER =~ ^[0-9]{3,9}/[0-9]{2}$ ]]
+          [[ $START =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})$ ]]
+          case "$PHASE" in
+            inspect|leader|verify) test "$APPROVE" = false ;;
+            assign|arrival|short_exit|long_exit|accept)
+              test "$APPROVE" = true
+              [[ $BACKUP =~ ^[0-9]+$ ]]
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BACKUP" | python3 -c '
+          import datetime as dt, json, sys
+          job = json.load(sys.stdin)
+          assert job["conclusion"] == "success" and job["head_branch"] == "main"
+          assert job["path"] == ".github/workflows/backup-production.yml"
+          elapsed = dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(job["updated_at"].replace("Z","+00:00"))
+          assert dt.timedelta() <= elapsed < dt.timedelta(hours=6)
+          '
+              ;;
+            *) exit 1 ;;
+          esac
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/deploy-production.yml?ref=$GITHUB_SHA" --jq .content | base64 -d | awk '$1=="BACKEND_HOST:" {print $2}')" = "46.149.71.147"
+          gh api "repos/$GITHUB_REPOSITORY/contents/scripts/ts_two_worker_check.py?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/check.py"
+          test -s "$RUNNER_TEMP/check.py"
+          echo "step=inputs event=ok"
+      - name: Stream only safe step events
+        shell: bash
+        env:
+          ORDER: ${{ inputs.order }}
+          START: ${{ inputs.start }}
+          PHASE: ${{ inputs.phase }}
+          APPROVE: ${{ inputs.approve_write }}
+          SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/check.key"
+          hosts="$RUNNER_TEMP/check.hosts"
+          trap 'rm -f -- "$key" "$hosts" "$RUNNER_TEMP/check.py"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh-keygen -F 46.149.71.147 -f "$hosts" >/dev/null
+          args=(--order "$ORDER" --start "$START" --phase "$PHASE")
+          if [ "$APPROVE" = true ]; then args+=(--approve-write); fi
+          printf -v safe_args ' %q' "${args[@]}"
+          echo "step=ssh event=start"
+          {
+            cat <<'REMOTE'
+          set -euo pipefail
+          test "$(echo "$SSH_CONNECTION" | cut -d " " -f3)" = 46.149.71.147
+          cd /opt/gpm/gpm_platform
+          test "$(pwd -P)" = /opt/gpm/gpm_platform
+          test "$(git remote get-url origin)" = https://github.com/tonimasite-dotcom/gpm_platform.git
+          test "$(git hash-object app/app_orders_api.py)" = 7d18057ee25edc3075fd0ab699028cc944570434
+          systemctl is-active --quiet gpm-app-api.service
+          set -a
+          . /root/gpm-app-env
+          set +a
+          test "$GPM_APP_ENV" = production
+          echo "step=ssh event=ok"
+          REMOTE
+            printf '.venv/bin/python -B -u -%s <<\x27PY\x27\n' "$safe_args"
+            cat "$RUNNER_TEMP/check.py"
+            printf '\nPY\n'
+          } | timeout 235s ssh -T -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" -o UpdateHostKeys=no \
+              -o ConnectTimeout=10 -o ServerAliveInterval=10 -o ServerAliveCountMax=2 \
+              -o ClearAllForwardings=yes root@46.149.71.147 'bash -se' 2>&1 | \
+            python3 -u -c '
+          import re, sys
+          for line in sys.stdin:
+              value = line.strip()
+              if value == "step=ssh event=ok" or re.fullmatch(r"[0-9T:+-]+ step=[a-z0-9_.]+ event=(?:start|waiting|failed|ok) elapsed_ms=[0-9]+ reason=[a-zA-Z0-9_-]+",value):
+                  print(value,flush=True)
+          '

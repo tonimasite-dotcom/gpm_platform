@@ -1,0 +1,148 @@
+--- a/app/Console/Commands/GpmDemoReconcile.php
++++ b/app/Console/Commands/GpmDemoReconcile.php
+@@ -60,4 +60,9 @@
+             $appStatus = $linked->syncOrderStatus($order);
+             if ($appStatus === null) {
++                if ($live && (int) $order->status_id === Order::STATUS_JOB && $linked->syncAcceptedShift($order, $owner)) {
++                    ++$processed;
++                    echo 'TS_GPM_ORDER '.$order->id.' ACCEPTED'.PHP_EOL;
++                    continue;
++                }
+                 echo 'TS_GPM_ORDER '.$order->id.' DEFERRED'.PHP_EOL;
+                 continue;
+--- a/app/Services/Order/GpmAppOrderSync.php
++++ b/app/Services/Order/GpmAppOrderSync.php
+@@ -267,4 +267,55 @@
+             return null;
+         }
++    }
++
++    /** Worker acceptance is separate from the TS customer settlement. */
++    public function syncAcceptedShift(Order $order, \App\Models\User $owner): bool
++    {
++        if (!GpmTsWorkerTransport::isLive((string) $order->order_number) || !$this->linked($order)) {
++            return false;
++        }
++        return $this->locked((int) $order->id, function () use ($order, $owner) {
++            $state = json_decode(file_get_contents($this->statePath((int) $order->id)), true, 512, JSON_THROW_ON_ERROR);
++            $number = (string) $order->order_number;
++            if (($state['gpm_status'] ?? null) === 'CONVERTED') {
++                return true;
++            }
++            if (($state['gpm_status'] ?? null) !== 'IN_PROCESS' || $state['order_number'] !== $number
++                || $state['sender_crm_id'] !== (string) $owner->gpm_app_crm_id
++                || $state['logist_id'] !== (int) $owner->id) {
++                return false;
++            }
++            $client = $this->request($number, $order, $state);
++            $snapshot = $this->snapshot($client->get($this->endpoint($number)), $number);
++            if ($snapshot['status'] !== 'CONVERTED' || $snapshot['publication_review_hold'] !== false
++                || $snapshot['logist_account_id'] !== $state['logist_account_id']
++                || ($snapshot['fields']['work_mode'] ?? null) !== 'rate'
++                || $this->comparableFields($snapshot['fields']) != $state['base_app']) {
++                return false;
++            }
++            $response = $this->request($number, $order, $state)->post(
++                GpmTsWorkerTransport::API.'/app-api/integration/crew-attendance/'.rawurlencode($number),
++                ['operation' => 'export', 'source_instance' => self::INSTANCE, 'sender_crm_id' => '#'.$state['sender_crm_id']]
++            );
++            $report = $response->json();
++            if (!$response->ok() || ($report['protocol'] ?? '') !== 'gpm-accepted-shift-v1'
++                || $report['source_instance'] !== self::INSTANCE || $report['order_id'] !== $number
++                || $report['logist_account_id'] !== $state['logist_account_id']
++                || $report['order_revision'] !== $snapshot['revision']) {
++                throw new \DomainException('Проверьте отметки и приемку в GPM.');
++            }
++            app(\App\Services\Loader\PayoutSettlementService::class)->transaction(function () use ($order, $owner, $state, $report) {
++                $current = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
++                if ($current->order_number !== $state['order_number'] || $this->crmFields($current) != $state['base_crm']) {
++                    throw new \DomainException('Условия заказа в TS изменились.');
++                }
++                (new GpmAcceptedShift())->record($current, $owner, $report);
++            });
++            $state['gpm_status'] = 'CONVERTED';
++            $state['accepted_shift_revision'] = $report['revision'];
++            $state['last_synced_at'] = now()->toIso8601String();
++            $this->writeState((int) $order->id, $state);
++            return true;
++        });
+     }
+ 
+--- a/app/Services/Order/LogistOrderService.php
++++ b/app/Services/Order/LogistOrderService.php
+@@ -308,4 +308,6 @@
+         $query = Order::withoutGlobalScope('ancient')
+             ->select('orders.*')
++            ->withExists(['histories as gpm_accepted_work' => fn ($query) => $query
++                ->where('description', 'add_comment')->where('properties->source', 'gpm_accepted_shift')])
+             ->with([
+                 'media',
+@@ -544,5 +546,9 @@
+             })
+             ->editColumn('status', function (Order $order) {
+-                return $order->status();
++                $status = $order->status();
++                if ((int) $order->status_id === Order::STATUS_JOB && $order->gpm_accepted_work) {
++                    $status['name'] = 'Принято в GPM';
++                }
++                return $status;
+             })
+             ->addColumn('timezone', function (Order $order) {
+--- a/relay.py
++++ b/relay.py
+@@ -210,4 +210,48 @@
+ 
+ 
++def accepted_shift(number, path, data, crm_id):
++    check(set(data) == {'operation', 'sender_crm_id', 'source_instance'})
++    check(data['sender_crm_id'] == '#' + crm_id and data['source_instance'] == INSTANCE)
++    code, before = snapshot(number, crm_id)
++    if code != 200:
++        return code, {}
++    if before['status'] != 'CONVERTED' or before['publication_review_hold'] is not False:
++        return 409, {}
++    code, report = upstream('POST', path, data)
++    if code != 200:
++        return code, {}
++    check(report['protocol'] == 'gpm-crew-attendance-v1' and report['order_id'] == number)
++    check(report['source_instance'] == INSTANCE and report['enabled'] is True and report['enrolled'] is True)
++    check(re.fullmatch('[a-f0-9]{64}', report['revision']))
++    check(0 < len(report['rows']) <= 200 and len(report['proofs']) <= 2000)
++    # Only the two confirmed QR events matching the actual attendance may leave the relay.
++    marks = {}
++    for proof in report['proofs']:
++        if proof['status'] == 'rejected':
++            continue
++        key = (proof['worker_account_id'], proof['crm_worker_id'], proof['action'])
++        check(proof['status'] == 'confirmed' and key not in marks and proof['effective_at'])
++        marks[key] = proof['effective_at']
++    rows = []
++    cards = set()
++    for row in report['rows']:
++        card = row['crm_worker_id']
++        check(isinstance(card, str) and re.fullmatch('[1-9][0-9]{0,18}', card) and card not in cards)
++        cards.add(card)
++        worker = row['worker_account_id']
++        check(worker and type(row['duration_minutes']) is int and row['duration_minutes'] >= 0)
++        for action in ('check_in', 'check_out'):
++            check(row[action + '_at'] == marks.pop((worker, card, action)))
++        check(type(row['is_leader']) is bool)
++        rows.append({k: row[k] for k in ('crm_worker_id', 'check_in_at', 'check_out_at', 'duration_minutes', 'is_leader')})
++    check(not marks and sum(r["is_leader"] for r in rows) == 1)
++    code, after = snapshot(number, crm_id)
++    if code != 200 or before != after:
++        return 409, {}
++    return 200, {'protocol': 'gpm-accepted-shift-v1', 'source_instance': INSTANCE, 'order_id': number,
++                 'logist_account_id': before['logist_account_id'], 'order_revision': before['revision'],
++                 'revision': report['revision'], 'rows': rows}
++
++
+ def request(method, path, data, local_key, crm_id='1'):
+     check(re.fullmatch('[1-9][0-9]{0,8}',crm_id))
+@@ -229,4 +273,6 @@
+         return snapshot(number, crm_id)
+     if method == 'POST' and action == 'crew-attendance':
++        if data.get('operation') == 'export':
++            return accepted_shift(number, path, data, crm_id)
+         return leader(number, path, data, crm_id)
+     if method == 'POST' and action == 'ts-assignment-roster':
